@@ -1,0 +1,137 @@
+-- ============================================================================
+-- SHOPEE VIDEO VAULT - SUPABASE DATABASE & STORAGE SETUP
+-- Jalankan seluruh script ini sekali saja di Supabase Dashboard -> SQL Editor
+-- ============================================================================
+
+-- 1. Tabel Akun Shopee
+create table if not exists public.shopee_accounts (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  name text not null,
+  username text default '',
+  color text not null default '#ee4d2d',
+  created_at timestamptz not null default now()
+);
+
+-- 2. Tabel Jadwal Video
+create table if not exists public.scheduled_videos (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  account_id uuid not null references public.shopee_accounts(id) on delete cascade,
+  scheduled_date date not null,
+  title text not null,
+  caption text default '',
+  product_link text default '',
+  video_path text,
+  file_name text,
+  file_size bigint not null default 0,
+  thumbnail_data text,
+  status text not null default 'pending' check (status in ('pending', 'posted')),
+  posted_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+-- Index untuk mempercepat query kalender dan akun
+create index if not exists idx_shopee_accounts_user_id on public.shopee_accounts(user_id);
+create index if not exists idx_scheduled_videos_user_date on public.scheduled_videos(user_id, scheduled_date);
+create index if not exists idx_scheduled_videos_account_date on public.scheduled_videos(account_id, scheduled_date);
+
+-- 3. Berikan izin akses tabel ke role authenticated & aktifkan Row Level Security (RLS)
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on table public.shopee_accounts to authenticated;
+grant select, insert, update, delete on table public.scheduled_videos to authenticated;
+
+alter table public.shopee_accounts enable row level security;
+alter table public.scheduled_videos enable row level security;
+
+-- Policy untuk shopee_accounts (hanya pemilik yang bisa baca/tulis)
+drop policy if exists "Users can view own shopee accounts" on public.shopee_accounts;
+create policy "Users can view own shopee accounts"
+  on public.shopee_accounts for select
+  using (auth.uid() = user_id);
+
+drop policy if exists "Users can insert own shopee accounts" on public.shopee_accounts;
+create policy "Users can insert own shopee accounts"
+  on public.shopee_accounts for insert
+  with check (auth.uid() = user_id);
+
+drop policy if exists "Users can update own shopee accounts" on public.shopee_accounts;
+create policy "Users can update own shopee accounts"
+  on public.shopee_accounts for update
+  using (auth.uid() = user_id);
+
+drop policy if exists "Users can delete own shopee accounts" on public.shopee_accounts;
+create policy "Users can delete own shopee accounts"
+  on public.shopee_accounts for delete
+  using (auth.uid() = user_id);
+
+-- Policy untuk scheduled_videos (hanya pemilik yang bisa baca/tulis)
+drop policy if exists "Users can view own scheduled videos" on public.scheduled_videos;
+create policy "Users can view own scheduled videos"
+  on public.scheduled_videos for select
+  using (auth.uid() = user_id);
+
+drop policy if exists "Users can insert own scheduled videos" on public.scheduled_videos;
+create policy "Users can insert own scheduled videos"
+  on public.scheduled_videos for insert
+  with check (auth.uid() = user_id);
+
+drop policy if exists "Users can update own scheduled videos" on public.scheduled_videos;
+create policy "Users can update own scheduled videos"
+  on public.scheduled_videos for update
+  using (auth.uid() = user_id);
+
+drop policy if exists "Users can delete own scheduled videos" on public.scheduled_videos;
+create policy "Users can delete own scheduled videos"
+  on public.scheduled_videos for delete
+  using (auth.uid() = user_id);
+
+-- 4. Buat Storage Bucket Private untuk Video Shopee (Max 50MB per file)
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'shopee-videos',
+  'shopee-videos',
+  false,
+  52428800,
+  array['video/mp4', 'video/quicktime', 'video/webm', 'video/x-m4v', 'video/mpeg']
+)
+on conflict (id) do update set
+  file_size_limit = excluded.file_size_limit,
+  allowed_mime_types = excluded.allowed_mime_types;
+
+-- Policy Storage: User hanya bisa akses folder miliknya sendiri (<user_id>/...)
+drop policy if exists "Users can upload own videos" on storage.objects;
+create policy "Users can upload own videos"
+  on storage.objects for insert
+  to authenticated
+  with check (
+    bucket_id = 'shopee-videos'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+drop policy if exists "Users can view own videos" on storage.objects;
+create policy "Users can view own videos"
+  on storage.objects for select
+  to authenticated
+  using (
+    bucket_id = 'shopee-videos'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+drop policy if exists "Users can update own videos" on storage.objects;
+create policy "Users can update own videos"
+  on storage.objects for update
+  to authenticated
+  using (
+    bucket_id = 'shopee-videos'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+drop policy if exists "Users can delete own videos" on storage.objects;
+create policy "Users can delete own videos"
+  on storage.objects for delete
+  to authenticated
+  using (
+    bucket_id = 'shopee-videos'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
