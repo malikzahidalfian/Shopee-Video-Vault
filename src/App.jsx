@@ -12,6 +12,10 @@ import {
   RefreshCw,
   CheckCircle2,
   Smartphone,
+  Menu,
+  X,
+  Megaphone,
+  ShoppingBag,
 } from 'lucide-react';
 import { supabase, isSupabaseConfigured, STORAGE_BUCKET } from './lib/supabase';
 import { toDateKey, formatFullDateId } from './lib/format';
@@ -24,13 +28,18 @@ import CalendarGrid from './components/CalendarGrid';
 import VideoUploadModal from './components/VideoUploadModal';
 import VideoCard from './components/VideoCard';
 import VideoDetailModal from './components/VideoDetailModal';
+import FbAdsView from './components/FbAdsView';
 
 export default function App() {
   const [session, setSession] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
 
+  const [activeMenu, setActiveMenu] = useState('shopee'); // 'shopee' | 'fb_ads'
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+
   const [accounts, setAccounts] = useState([]);
   const [videos, setVideos] = useState([]);
+  const [fbAdsVideos, setFbAdsVideos] = useState([]);
   const [loadingData, setLoadingData] = useState(false);
 
   const [selectedAccountId, setSelectedAccountId] = useState('all');
@@ -97,7 +106,7 @@ export default function App() {
     if (!session?.user) return;
     setLoadingData(true);
     try {
-      const [accRes, vidRes] = await Promise.all([
+      const [accRes, vidRes, fbRes] = await Promise.all([
         supabase
           .from('shopee_accounts')
           .select('*')
@@ -106,6 +115,10 @@ export default function App() {
           .from('scheduled_videos')
           .select('*')
           .order('created_at', { ascending: true }),
+        supabase
+          .from('fb_ads_videos')
+          .select('*')
+          .order('created_at', { ascending: false }),
       ]);
 
       if (accRes.error) throw accRes.error;
@@ -113,6 +126,11 @@ export default function App() {
 
       setAccounts(accRes.data || []);
       setVideos(vidRes.data || []);
+      if (!fbRes.error) {
+        setFbAdsVideos(fbRes.data || []);
+      } else {
+        console.warn('fb_ads_videos belum siap:', fbRes.error.message);
+      }
     } catch (err) {
       console.error('Error fetching data:', err);
       alert('Gagal mengambil data dari Supabase: ' + err.message);
@@ -127,6 +145,7 @@ export default function App() {
     } else {
       setAccounts([]);
       setVideos([]);
+      setFbAdsVideos([]);
     }
   }, [session?.user, fetchData]);
 
@@ -139,7 +158,7 @@ export default function App() {
     return map;
   }, [accounts]);
 
-  // Filter video berdasarkan akun yang dipilih
+  // Filter video Shopee berdasarkan akun yang dipilih
   const filteredVideos = useMemo(() => {
     if (selectedAccountId === 'all') return videos;
     return videos.filter((v) => v.account_id === selectedAccountId);
@@ -183,14 +202,19 @@ export default function App() {
     if (statusFilter === 'posted') {
       return videosOnSelectedDate.filter((v) => v.status === 'posted');
     }
-    // Di mode 'all', tampilkan yang belum diposting di atas agar gampang dikerjakan
     return [...videosOnSelectedDate].sort((a, b) => {
       if (a.status === b.status) return 0;
       return a.status === 'pending' ? -1 : 1;
     });
   }, [videosOnSelectedDate, statusFilter]);
 
-  // Statistik storage (dari seluruh akun milik user)
+  // Total pending Video Shopee (untuk badge di sidebar)
+  const totalShopeePending = useMemo(
+    () => videos.filter((v) => v.status !== 'posted').length,
+    [videos]
+  );
+
+  // Statistik storage gabungan (Video Shopee + Video Facebook Ads)
   const storageStats = useMemo(() => {
     const todayKey = toDateKey(new Date());
     let totalBytes = 0;
@@ -206,10 +230,20 @@ export default function App() {
         }
       }
     }
-    return { totalBytes, activeFileCount, cleanableVideos };
-  }, [videos]);
 
-  // CRUD Akun Shopee
+    for (const v of fbAdsVideos) {
+      if (v.video_path) {
+        activeFileCount += 1;
+        totalBytes += Number(v.file_size || 0);
+      }
+    }
+
+    return { totalBytes, activeFileCount, cleanableVideos };
+  }, [videos, fbAdsVideos]);
+
+  // ==========================
+  // CRUD VIDEO SHOPEE
+  // ==========================
   async function handleSaveAccount({ id, name, username, color }) {
     if (id) {
       const { data, error } = await supabase
@@ -252,7 +286,6 @@ export default function App() {
 
     if (!window.confirm(confirmMsg)) return;
 
-    // Hapus semua file video terkait dari Supabase Storage terlebih dahulu
     const pathsToDelete = relatedVideos.map((v) => v.video_path).filter(Boolean);
     if (pathsToDelete.length > 0) {
       await supabase.storage.from(STORAGE_BUCKET).remove(pathsToDelete);
@@ -271,7 +304,6 @@ export default function App() {
     }
   }
 
-  // Upload 1 atau banyak video ke Supabase Storage + Simpan ke DB
   async function handleUploadBatch(
     { accountId, scheduledDate, caption, productLink, items },
     onProgress
@@ -325,7 +357,6 @@ export default function App() {
     setSelectedDateKey(scheduledDate);
   }
 
-  // Tandai sudah diposting & langsung hapus file video dari Storage
   async function handleMarkPostedAndDeleteFile(video) {
     if (video.video_path) {
       const { error: removeErr } = await supabase.storage
@@ -356,7 +387,6 @@ export default function App() {
     setVideos((prev) => prev.map((v) => (v.id === video.id ? data : v)));
   }
 
-  // Tandai sudah diposting tanpa hapus file
   async function handleMarkPostedKeepFile(video) {
     const { data, error } = await supabase
       .from('scheduled_videos')
@@ -380,7 +410,6 @@ export default function App() {
     [videos, activeVideoId]
   );
 
-  // Hapus file video saja (riwayat tetap ada)
   async function handleDeleteFileOnly(video) {
     if (!video.video_path) return;
     const { error: removeErr } = await supabase.storage
@@ -405,7 +434,6 @@ export default function App() {
     setVideos((prev) => prev.map((v) => (v.id === video.id ? data : v)));
   }
 
-  // Update judul / caption / link produk dari halaman detail
   async function handleUpdateVideoDetails(videoId, fields) {
     const { data, error } = await supabase
       .from('scheduled_videos')
@@ -421,7 +449,6 @@ export default function App() {
     setVideos((prev) => prev.map((v) => (v.id === videoId ? data : v)));
   }
 
-  // Hapus jadwal & file permanen
   async function handleDeleteRecord(video) {
     if (video.video_path) {
       await supabase.storage.from(STORAGE_BUCKET).remove([video.video_path]);
@@ -434,13 +461,12 @@ export default function App() {
     setVideos((prev) => prev.filter((v) => v.id !== video.id));
   }
 
-  // Bersihkan massal semua file video yang sudah diposting / tanggalnya sudah lewat
   async function handleCleanupOldFiles() {
     const targets = storageStats.cleanableVideos;
     if (targets.length === 0) return;
 
     const ok = window.confirm(
-      `Hapus ${targets.length} file video yang sudah diposting / sudah lewat tanggal dari Supabase Storage? (Riwayat jadwal di kalender tetap disimpan)`
+      `Hapus ${targets.length} file video Shopee yang sudah diposting / sudah lewat tanggal dari Supabase Storage? (Riwayat jadwal di kalender tetap disimpan)`
     );
     if (!ok) return;
 
@@ -469,6 +495,97 @@ export default function App() {
     }
   }
 
+  // ==========================
+  // CRUD VIDEO FACEBOOK ADS
+  // ==========================
+  async function handleUploadFbAds({ title, shopeeLink, notes, file, thumbnailData }) {
+    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const storagePath = `${session.user.id}/fb_ads_${Date.now()}_${safeName}`;
+
+    const { error: uploadError } = await supabase.storage
+      .from(STORAGE_BUCKET)
+      .upload(storagePath, file, {
+        cacheControl: '3600',
+        upsert: false,
+        contentType: file.type,
+      });
+
+    if (uploadError) throw uploadError;
+
+    const { data, error: insertError } = await supabase
+      .from('fb_ads_videos')
+      .insert({
+        user_id: session.user.id,
+        title,
+        shopee_link: shopeeLink,
+        notes,
+        video_path: storagePath,
+        file_name: file.name,
+        file_size: file.size,
+        thumbnail_data: thumbnailData || null,
+      })
+      .select()
+      .single();
+
+    if (insertError) {
+      await supabase.storage.from(STORAGE_BUCKET).remove([storagePath]);
+      throw insertError;
+    }
+
+    setFbAdsVideos((prev) => [data, ...prev]);
+  }
+
+  async function handleUpdateFbAds(videoId, fields) {
+    const { data, error } = await supabase
+      .from('fb_ads_videos')
+      .update(fields)
+      .eq('id', videoId)
+      .select()
+      .single();
+
+    if (error) {
+      alert('Gagal menyimpan perubahan: ' + error.message);
+      return;
+    }
+    setFbAdsVideos((prev) => prev.map((v) => (v.id === videoId ? data : v)));
+  }
+
+  async function handleDeleteFbAdsFileOnly(video) {
+    if (!video.video_path) return;
+    const { error: removeErr } = await supabase.storage
+      .from(STORAGE_BUCKET)
+      .remove([video.video_path]);
+    if (removeErr) {
+      alert('Gagal menghapus file: ' + removeErr.message);
+      return;
+    }
+
+    const { data, error } = await supabase
+      .from('fb_ads_videos')
+      .update({ video_path: null, file_size: 0 })
+      .eq('id', video.id)
+      .select()
+      .single();
+
+    if (error) {
+      alert('Gagal memperbarui database: ' + error.message);
+      return;
+    }
+    setFbAdsVideos((prev) => prev.map((v) => (v.id === video.id ? data : v)));
+  }
+
+  async function handleDeleteFbAdsRecord(video) {
+    if (video.video_path) {
+      await supabase.storage.from(STORAGE_BUCKET).remove([video.video_path]);
+    }
+    const { error } = await supabase.from('fb_ads_videos').delete().eq('id', video.id);
+    if (error) {
+      alert('Gagal menghapus video: ' + error.message);
+      return;
+    }
+    setFbAdsVideos((prev) => prev.filter((v) => v.id !== video.id));
+  }
+
   function handleChangeMonth(delta) {
     setCurrentMonth((prev) => new Date(prev.getFullYear(), prev.getMonth() + delta, 1));
   }
@@ -477,6 +594,11 @@ export default function App() {
     const now = new Date();
     setCurrentMonth(new Date(now.getFullYear(), now.getMonth(), 1));
     setSelectedDateKey(toDateKey(now));
+  }
+
+  function selectMenu(menuKey) {
+    setActiveMenu(menuKey);
+    setSidebarOpen(false);
   }
 
   if (!isSupabaseConfigured) {
@@ -495,299 +617,430 @@ export default function App() {
     return <AuthScreen />;
   }
 
-  return (
-    <div className="min-h-screen bg-slate-50 flex flex-col">
-      {/* Top Navbar */}
-      <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200/80">
-        <div className="max-w-6xl mx-auto px-4 h-15 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <img
-              src="/icon-192.png"
-              alt="Shopee Video Vault"
-              className="w-9 h-9 rounded-xl shadow-sm object-cover"
-            />
-            <div>
-              <h1 className="text-base font-extrabold text-slate-900 leading-tight">
-                Shopee Video Vault
-              </h1>
-              <p className="text-[11px] text-slate-500 hidden sm:block">
-                {session.user.email}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {installPrompt && (
-              <button
-                type="button"
-                onClick={handleInstallApp}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-orange-50 text-[#ee4d2d] hover:bg-orange-100 border border-orange-200 transition cursor-pointer"
-              >
-                <Smartphone className="w-3.5 h-3.5" />
-                Install App
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={fetchData}
-              disabled={loadingData}
-              title="Muat ulang data"
-              className="p-2 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition cursor-pointer"
-            >
-              <RefreshCw className={`w-4 h-4 ${loadingData ? 'animate-spin' : ''}`} />
-            </button>
-            <button
-              type="button"
-              onClick={() => supabase.auth.signOut()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-600 hover:text-red-600 hover:bg-red-50 border border-slate-200 transition cursor-pointer"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              Keluar
-            </button>
+  const sidebarContent = (
+    <div className="h-full flex flex-col bg-white border-r border-slate-200/80">
+      {/* Brand Logo */}
+      <div className="px-4 h-16 border-b border-slate-100 flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <img
+            src="/icon-192.png"
+            alt="Shopee Video Vault"
+            className="w-9 h-9 rounded-xl shadow-sm object-cover shrink-0"
+          />
+          <div className="min-w-0">
+            <h1 className="text-sm font-extrabold text-slate-900 leading-tight truncate">
+              Shopee Video Vault
+            </h1>
+            <p className="text-[11px] text-slate-500 truncate">{session.user.email}</p>
           </div>
         </div>
-      </header>
+        <button
+          type="button"
+          onClick={() => setSidebarOpen(false)}
+          className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+        >
+          <X className="w-5 h-5" />
+        </button>
+      </div>
 
-      <main className="max-w-6xl w-full mx-auto px-4 py-5 space-y-5 flex-1">
-        {/* Bar Pilihan Akun Shopee */}
-        <section className="bg-white rounded-2xl border border-slate-200/80 p-3.5 shadow-xs">
-          <div className="flex items-center justify-between gap-2 mb-2.5">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
-              <Store className="w-4 h-4 text-[#ee4d2d]" />
-              <span>Akun Shopee</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setEditingAccount(null);
-                setAccountModalOpen(true);
-              }}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-orange-50 hover:bg-orange-100 text-[#ee4d2d] text-xs font-bold transition cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Tambah Akun
-            </button>
-          </div>
+      {/* Menu Navigasi */}
+      <nav className="p-3 space-y-1.5 flex-1 overflow-y-auto">
+        <p className="px-2.5 pt-1 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+          Menu Utama
+        </p>
 
-          <div className="flex items-center gap-2 overflow-x-auto pb-1">
-            <button
-              type="button"
-              onClick={() => setSelectedAccountId('all')}
-              className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                selectedAccountId === 'all'
-                  ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
-                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+        <button
+          type="button"
+          onClick={() => selectMenu('shopee')}
+          className={`w-full px-3 py-2.5 rounded-xl text-sm font-bold flex items-center justify-between gap-2 transition cursor-pointer ${
+            activeMenu === 'shopee'
+              ? 'bg-orange-50 text-[#ee4d2d] border border-orange-200/80 shadow-2xs'
+              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 border border-transparent'
+          }`}
+        >
+          <span className="flex items-center gap-2.5">
+            <ShoppingBag className="w-4 h-4 shrink-0" />
+            <span>Video Shopee</span>
+          </span>
+          {totalShopeePending > 0 && (
+            <span
+              className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                activeMenu === 'shopee'
+                  ? 'bg-[#ee4d2d] text-white'
+                  : 'bg-slate-200 text-slate-700'
               }`}
             >
-              Semua Akun ({accounts.length})
-            </button>
+              {totalShopeePending}
+            </span>
+          )}
+        </button>
 
-            {accounts.map((acc) => {
-              const active = selectedAccountId === acc.id;
-              return (
-                <div
-                  key={acc.id}
-                  className={`shrink-0 inline-flex items-center rounded-xl border transition ${
-                    active
-                      ? 'bg-orange-50/70 border-[#ee4d2d] shadow-xs'
-                      : 'bg-white border-slate-200 hover:border-slate-300'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => setSelectedAccountId(acc.id)}
-                    className="px-3 py-2 flex items-center gap-2 text-xs font-bold text-slate-800 cursor-pointer"
-                  >
-                    <span
-                      className="w-2.5 h-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: acc.color || '#ee4d2d' }}
-                    />
-                    <span>{acc.name}</span>
-                    {acc.username && (
-                      <span className="text-[11px] font-normal text-slate-400">
-                        @{acc.username}
-                      </span>
-                    )}
-                  </button>
+        <button
+          type="button"
+          onClick={() => selectMenu('fb_ads')}
+          className={`w-full px-3 py-2.5 rounded-xl text-sm font-bold flex items-center justify-between gap-2 transition cursor-pointer ${
+            activeMenu === 'fb_ads'
+              ? 'bg-blue-50 text-blue-700 border border-blue-200/80 shadow-2xs'
+              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 border border-transparent'
+          }`}
+        >
+          <span className="flex items-center gap-2.5">
+            <Megaphone className="w-4 h-4 shrink-0" />
+            <span>Video Facebook Ads</span>
+          </span>
+          {fbAdsVideos.length > 0 && (
+            <span
+              className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                activeMenu === 'fb_ads'
+                  ? 'bg-blue-600 text-white'
+                  : 'bg-slate-200 text-slate-700'
+              }`}
+            >
+              {fbAdsVideos.length}
+            </span>
+          )}
+        </button>
+      </nav>
 
-                  {active && (
-                    <div className="flex items-center pr-1.5 border-l border-orange-200/80 pl-1 gap-0.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingAccount(acc);
-                          setAccountModalOpen(true);
-                        }}
-                        title="Edit akun"
-                        className="p-1 rounded-md text-slate-500 hover:text-slate-900 hover:bg-white cursor-pointer"
-                      >
-                        <Pencil className="w-3 h-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteAccount(acc)}
-                        title="Hapus akun"
-                        className="p-1 rounded-md text-slate-500 hover:text-red-600 hover:bg-white cursor-pointer"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                      </button>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+      {/* Footer Sidebar: Kuota Storage & Logout */}
+      <div className="p-3 border-t border-slate-100 space-y-2.5 shrink-0">
+        <StorageBar
+          totalBytes={storageStats.totalBytes}
+          activeFileCount={storageStats.activeFileCount}
+          cleanableCount={storageStats.cleanableVideos.length}
+          cleaning={cleaningOld}
+          onCleanupOldFiles={handleCleanupOldFiles}
+        />
 
-            {accounts.length === 0 && (
-              <p className="text-xs text-slate-400 italic px-2">
-                Belum ada akun Shopee. Klik &ldquo;+ Tambah Akun&rdquo; untuk memulai.
-              </p>
-            )}
+        <button
+          type="button"
+          onClick={() => supabase.auth.signOut()}
+          className="w-full py-2 px-3 rounded-xl text-xs font-semibold text-slate-600 hover:text-red-600 hover:bg-red-50 border border-slate-200 flex items-center justify-center gap-1.5 transition cursor-pointer"
+        >
+          <LogOut className="w-3.5 h-3.5" />
+          Keluar Akun
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen bg-slate-50 flex">
+      {/* Sidebar Desktop (Tetap di kiri) */}
+      <aside className="hidden lg:block w-72 shrink-0 sticky top-0 h-screen">
+        {sidebarContent}
+      </aside>
+
+      {/* Sidebar Drawer Mobile */}
+      {sidebarOpen && (
+        <div className="fixed inset-0 z-40 lg:hidden flex">
+          <div
+            onClick={() => setSidebarOpen(false)}
+            className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs"
+          />
+          <div className="relative z-10 w-72 max-w-[85vw] h-full shadow-2xl">
+            {sidebarContent}
           </div>
-        </section>
+        </div>
+      )}
 
-        {/* Konten Utama: Kalender (Kiri) + Daftar Video Tanggal Terpilih (Kanan) */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          <div className="lg:col-span-6 space-y-4">
-            <CalendarGrid
-              currentMonth={currentMonth}
-              selectedDateKey={selectedDateKey}
-              onSelectDate={setSelectedDateKey}
-              onChangeMonth={handleChangeMonth}
-              onGoToday={handleGoToday}
-              videosByDate={videosByDate}
-            />
-
-            <StorageBar
-              totalBytes={storageStats.totalBytes}
-              activeFileCount={storageStats.activeFileCount}
-              cleanableCount={storageStats.cleanableVideos.length}
-              cleaning={cleaningOld}
-              onCleanupOldFiles={handleCleanupOldFiles}
-            />
-          </div>
-
-          <section className="lg:col-span-6 bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3 flex-wrap">
-              <div>
-                <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#ee4d2d]">
-                  <CalendarDays className="w-3.5 h-3.5" />
-                  Jadwal Posting
-                </div>
-                <h2 className="text-base sm:text-lg font-extrabold text-slate-900 mt-0.5">
-                  {formatFullDateId(selectedDateKey)}
-                </h2>
-              </div>
-
+      {/* Area Konten Utama */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Top Navbar (Mobile & Aksi Cepat) */}
+        <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200/80">
+          <div className="px-4 h-15 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
               <button
                 type="button"
-                onClick={() => {
-                  if (accounts.length === 0) {
-                    setEditingAccount(null);
-                    setAccountModalOpen(true);
-                  } else {
-                    setUploadModalOpen(true);
-                  }
-                }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#ee4d2d] hover:bg-[#d73d1f] text-white text-xs font-bold shadow-sm shadow-orange-200 transition cursor-pointer"
+                onClick={() => setSidebarOpen(true)}
+                className="lg:hidden p-2 -ml-1.5 rounded-xl text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+                aria-label="Buka menu sidebar"
               >
-                <Upload className="w-3.5 h-3.5" />
-                Upload Video
+                <Menu className="w-5 h-5" />
               </button>
+
+              <div className="flex items-center gap-2 min-w-0">
+                <img
+                  src="/icon-192.png"
+                  alt=""
+                  className="lg:hidden w-7 h-7 rounded-lg object-cover shrink-0"
+                />
+                <h2 className="text-sm sm:text-base font-extrabold text-slate-900 truncate">
+                  {activeMenu === 'shopee' ? 'Video Shopee' : 'Video Facebook Ads'}
+                </h2>
+              </div>
             </div>
 
-            {/* Bar Progress & Filter Harian */}
-            {dailyCounts.total > 0 && (
-              <div className="px-4 sm:px-5 py-3 bg-slate-50/80 border-b border-slate-100 space-y-2.5">
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-bold text-slate-700">
-                    Progress: {dailyCounts.posted} / {dailyCounts.total} Diposting
-                  </span>
-                  <span className="text-[11px] text-slate-500">
-                    Klik cover untuk detail & download
-                  </span>
+            <div className="flex items-center gap-2">
+              {installPrompt && (
+                <button
+                  type="button"
+                  onClick={handleInstallApp}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-orange-50 text-[#ee4d2d] hover:bg-orange-100 border border-orange-200 transition cursor-pointer"
+                >
+                  <Smartphone className="w-3.5 h-3.5" />
+                  Install App
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={fetchData}
+                disabled={loadingData}
+                title="Muat ulang data"
+                className="p-2 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition cursor-pointer"
+              >
+                <RefreshCw className={`w-4 h-4 ${loadingData ? 'animate-spin' : ''}`} />
+              </button>
+            </div>
+          </div>
+        </header>
+
+        {/* Konten Berdasarkan Menu Sidebar */}
+        <main className="max-w-6xl w-full mx-auto px-4 py-5 flex-1">
+          {activeMenu === 'shopee' ? (
+            <div className="space-y-5">
+              {/* Bar Pilihan Akun Shopee */}
+              <section className="bg-white rounded-2xl border border-slate-200/80 p-3.5 shadow-xs">
+                <div className="flex items-center justify-between gap-2 mb-2.5">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+                    <Store className="w-4 h-4 text-[#ee4d2d]" />
+                    <span>Akun Shopee</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingAccount(null);
+                      setAccountModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-orange-50 hover:bg-orange-100 text-[#ee4d2d] text-xs font-bold transition cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Tambah Akun
+                  </button>
                 </div>
 
-                <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-emerald-500 rounded-full transition-all duration-300"
-                    style={{
-                      width: `${(dailyCounts.posted / dailyCounts.total) * 100}%`,
-                    }}
+                <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedAccountId('all')}
+                    className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                      selectedAccountId === 'all'
+                        ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    Semua Akun ({accounts.length})
+                  </button>
+
+                  {accounts.map((acc) => {
+                    const active = selectedAccountId === acc.id;
+                    return (
+                      <div
+                        key={acc.id}
+                        className={`shrink-0 inline-flex items-center rounded-xl border transition ${
+                          active
+                            ? 'bg-orange-50/70 border-[#ee4d2d] shadow-xs'
+                            : 'bg-white border-slate-200 hover:border-slate-300'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setSelectedAccountId(acc.id)}
+                          className="px-3 py-2 flex items-center gap-2 text-xs font-bold text-slate-800 cursor-pointer"
+                        >
+                          <span
+                            className="w-2.5 h-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: acc.color || '#ee4d2d' }}
+                          />
+                          <span>{acc.name}</span>
+                          {acc.username && (
+                            <span className="text-[11px] font-normal text-slate-400">
+                              @{acc.username}
+                            </span>
+                          )}
+                        </button>
+
+                        {active && (
+                          <div className="flex items-center pr-1.5 border-l border-orange-200/80 pl-1 gap-0.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingAccount(acc);
+                                setAccountModalOpen(true);
+                              }}
+                              title="Edit akun"
+                              className="p-1 rounded-md text-slate-500 hover:text-slate-900 hover:bg-white cursor-pointer"
+                            >
+                              <Pencil className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteAccount(acc)}
+                              title="Hapus akun"
+                              className="p-1 rounded-md text-slate-500 hover:text-red-600 hover:bg-white cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+
+                  {accounts.length === 0 && (
+                    <p className="text-xs text-slate-400 italic px-2">
+                      Belum ada akun Shopee. Klik &ldquo;+ Tambah Akun&rdquo; untuk memulai.
+                    </p>
+                  )}
+                </div>
+              </section>
+
+              {/* Kalender + Grid 2 Cover Tanggal Terpilih */}
+              <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+                <div className="xl:col-span-6 space-y-4">
+                  <CalendarGrid
+                    currentMonth={currentMonth}
+                    selectedDateKey={selectedDateKey}
+                    onSelectDate={setSelectedDateKey}
+                    onChangeMonth={handleChangeMonth}
+                    onGoToday={handleGoToday}
+                    videosByDate={videosByDate}
                   />
                 </div>
 
-                <div className="flex items-center gap-1.5">
-                  {[
-                    { key: 'all', label: `Semua (${dailyCounts.total})` },
-                    { key: 'pending', label: `Belum (${dailyCounts.pending})` },
-                    { key: 'posted', label: `Sudah (${dailyCounts.posted})` },
-                  ].map((tab) => (
+                <section className="xl:col-span-6 bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+                  <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3 flex-wrap">
+                    <div>
+                      <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#ee4d2d]">
+                        <CalendarDays className="w-3.5 h-3.5" />
+                        Jadwal Posting
+                      </div>
+                      <h2 className="text-base sm:text-lg font-extrabold text-slate-900 mt-0.5">
+                        {formatFullDateId(selectedDateKey)}
+                      </h2>
+                    </div>
+
                     <button
-                      key={tab.key}
                       type="button"
-                      onClick={() => setStatusFilter(tab.key)}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
-                        statusFilter === tab.key
-                          ? 'bg-slate-900 text-white'
-                          : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                      }`}
+                      onClick={() => {
+                        if (accounts.length === 0) {
+                          setEditingAccount(null);
+                          setAccountModalOpen(true);
+                        } else {
+                          setUploadModalOpen(true);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#ee4d2d] hover:bg-[#d73d1f] text-white text-xs font-bold shadow-sm shadow-orange-200 transition cursor-pointer"
                     >
-                      {tab.label}
+                      <Upload className="w-3.5 h-3.5" />
+                      Upload Video
                     </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div className="p-3 sm:p-4 space-y-2">
-              {loadingData && videos.length === 0 ? (
-                <div className="py-12 flex flex-col items-center justify-center text-slate-400 gap-2">
-                  <Loader2 className="w-6 h-6 animate-spin text-[#ee4d2d]" />
-                  <p className="text-xs">Memuat jadwal video...</p>
-                </div>
-              ) : videosOnSelectedDate.length === 0 ? (
-                <div className="py-12 px-4 text-center rounded-xl border border-dashed border-slate-200 bg-slate-50/60">
-                  <div className="w-12 h-12 rounded-2xl bg-white border border-slate-200 text-slate-400 flex items-center justify-center mx-auto mb-3">
-                    <Video className="w-6 h-6" />
                   </div>
-                  <p className="text-sm font-bold text-slate-800">
-                    Belum ada video di tanggal ini
-                  </p>
-                  <p className="text-xs text-slate-500 mt-1 max-w-xs mx-auto">
-                    {accounts.length === 0
-                      ? 'Tambahkan minimal satu akun Shopee terlebih dahulu, lalu unggah video Anda.'
-                      : 'Klik tombol "Upload Video" untuk menyimpan 1 atau banyak video sekaligus.'}
-                  </p>
-                </div>
-              ) : visibleVideosOnDate.length === 0 ? (
-                <div className="py-10 px-4 text-center rounded-xl border border-dashed border-emerald-200 bg-emerald-50/40">
-                  <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto mb-2" />
-                  <p className="text-sm font-bold text-slate-800">
-                    {statusFilter === 'pending'
-                      ? 'Semua video hari ini sudah diposting!'
-                      : 'Belum ada video yang ditandai diposting.'}
-                  </p>
-                </div>
-              ) : (
-                <div className="grid grid-cols-2 gap-3">
-                  {visibleVideosOnDate.map((video, idx) => (
-                    <VideoCard
-                      key={video.id}
-                      index={idx + 1}
-                      video={video}
-                      account={accountMap[video.account_id]}
-                      showAccountBadge={selectedAccountId === 'all'}
-                      onSelect={(v) => setActiveVideoId(v.id)}
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
-          </section>
-        </div>
-      </main>
 
-      {/* Modals */}
+                  {dailyCounts.total > 0 && (
+                    <div className="px-4 sm:px-5 py-3 bg-slate-50/80 border-b border-slate-100 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-bold text-slate-700">
+                          Progress: {dailyCounts.posted} / {dailyCounts.total} Diposting
+                        </span>
+                        <span className="text-[11px] text-slate-500">
+                          Klik cover untuk detail & download
+                        </span>
+                      </div>
+
+                      <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-emerald-500 rounded-full transition-all duration-300"
+                          style={{
+                            width: `${(dailyCounts.posted / dailyCounts.total) * 100}%`,
+                          }}
+                        />
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        {[
+                          { key: 'all', label: `Semua (${dailyCounts.total})` },
+                          { key: 'pending', label: `Belum (${dailyCounts.pending})` },
+                          { key: 'posted', label: `Sudah (${dailyCounts.posted})` },
+                        ].map((tab) => (
+                          <button
+                            key={tab.key}
+                            type="button"
+                            onClick={() => setStatusFilter(tab.key)}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                              statusFilter === tab.key
+                                ? 'bg-slate-900 text-white'
+                                : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                            }`}
+                          >
+                            {tab.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="p-3 sm:p-4">
+                    {loadingData && videos.length === 0 ? (
+                      <div className="py-12 flex flex-col items-center justify-center text-slate-400 gap-2">
+                        <Loader2 className="w-6 h-6 animate-spin text-[#ee4d2d]" />
+                        <p className="text-xs">Memuat jadwal video...</p>
+                      </div>
+                    ) : videosOnSelectedDate.length === 0 ? (
+                      <div className="py-12 px-4 text-center rounded-xl border border-dashed border-slate-200 bg-slate-50/60">
+                        <div className="w-12 h-12 rounded-2xl bg-white border border-slate-200 text-slate-400 flex items-center justify-center mx-auto mb-3">
+                          <Video className="w-6 h-6" />
+                        </div>
+                        <p className="text-sm font-bold text-slate-800">
+                          Belum ada video di tanggal ini
+                        </p>
+                        <p className="text-xs text-slate-500 mt-1 max-w-xs mx-auto">
+                          {accounts.length === 0
+                            ? 'Tambahkan minimal satu akun Shopee terlebih dahulu, lalu unggah video Anda.'
+                            : 'Klik tombol "Upload Video" untuk menyimpan 1 atau banyak video sekaligus.'}
+                        </p>
+                      </div>
+                    ) : visibleVideosOnDate.length === 0 ? (
+                      <div className="py-10 px-4 text-center rounded-xl border border-dashed border-emerald-200 bg-emerald-50/40">
+                        <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto mb-2" />
+                        <p className="text-sm font-bold text-slate-800">
+                          {statusFilter === 'pending'
+                            ? 'Semua video hari ini sudah diposting!'
+                            : 'Belum ada video yang ditandai diposting.'}
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-3">
+                        {visibleVideosOnDate.map((video, idx) => (
+                          <VideoCard
+                            key={video.id}
+                            index={idx + 1}
+                            video={video}
+                            account={accountMap[video.account_id]}
+                            showAccountBadge={selectedAccountId === 'all'}
+                            onSelect={(v) => setActiveVideoId(v.id)}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </section>
+              </div>
+            </div>
+          ) : (
+            <FbAdsView
+              videos={fbAdsVideos}
+              loading={loadingData}
+              onUpload={handleUploadFbAds}
+              onUpdateDetails={handleUpdateFbAds}
+              onDeleteFileOnly={handleDeleteFbAdsFileOnly}
+              onDeleteRecord={handleDeleteFbAdsRecord}
+            />
+          )}
+        </main>
+      </div>
+
+      {/* Modals Video Shopee */}
       <AccountModal
         open={accountModalOpen}
         initialAccount={editingAccount}
