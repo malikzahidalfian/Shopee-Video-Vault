@@ -23,6 +23,7 @@ import AccountModal from './components/AccountModal';
 import CalendarGrid from './components/CalendarGrid';
 import VideoUploadModal from './components/VideoUploadModal';
 import VideoCard from './components/VideoCard';
+import VideoDetailModal from './components/VideoDetailModal';
 
 export default function App() {
   const [session, setSession] = useState(null);
@@ -43,6 +44,7 @@ export default function App() {
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [editingAccount, setEditingAccount] = useState(null);
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
+  const [activeVideoId, setActiveVideoId] = useState(null);
   const [cleaningOld, setCleaningOld] = useState(false);
   const [installPrompt, setInstallPrompt] = useState(null);
 
@@ -373,6 +375,11 @@ export default function App() {
     setVideos((prev) => prev.map((v) => (v.id === video.id ? data : v)));
   }
 
+  const activeVideo = useMemo(
+    () => videos.find((v) => v.id === activeVideoId) || null,
+    [videos, activeVideoId]
+  );
+
   // Hapus file video saja (riwayat tetap ada)
   async function handleDeleteFileOnly(video) {
     if (!video.video_path) return;
@@ -396,6 +403,22 @@ export default function App() {
       return;
     }
     setVideos((prev) => prev.map((v) => (v.id === video.id ? data : v)));
+  }
+
+  // Update judul / caption / link produk dari halaman detail
+  async function handleUpdateVideoDetails(videoId, fields) {
+    const { data, error } = await supabase
+      .from('scheduled_videos')
+      .update(fields)
+      .eq('id', videoId)
+      .select()
+      .single();
+
+    if (error) {
+      alert('Gagal menyimpan perubahan: ' + error.message);
+      return;
+    }
+    setVideos((prev) => prev.map((v) => (v.id === videoId ? data : v)));
   }
 
   // Hapus jadwal & file permanen
@@ -680,7 +703,7 @@ export default function App() {
                     Progress: {dailyCounts.posted} / {dailyCounts.total} Diposting
                   </span>
                   <span className="text-[11px] text-slate-500">
-                    ⬇️ Download • ✅ Selesai & Hapus
+                    Klik cover untuk detail & download
                   </span>
                 </div>
 
@@ -746,19 +769,18 @@ export default function App() {
                   </p>
                 </div>
               ) : (
-                visibleVideosOnDate.map((video, idx) => (
-                  <VideoCard
-                    key={video.id}
-                    index={idx + 1}
-                    video={video}
-                    account={accountMap[video.account_id]}
-                    showAccountBadge={selectedAccountId === 'all'}
-                    onMarkPostedAndDeleteFile={handleMarkPostedAndDeleteFile}
-                    onMarkPostedKeepFile={handleMarkPostedKeepFile}
-                    onDeleteFileOnly={handleDeleteFileOnly}
-                    onDeleteRecord={handleDeleteRecord}
-                  />
-                ))
+                <div className="grid grid-cols-2 gap-3">
+                  {visibleVideosOnDate.map((video, idx) => (
+                    <VideoCard
+                      key={video.id}
+                      index={idx + 1}
+                      video={video}
+                      account={accountMap[video.account_id]}
+                      showAccountBadge={selectedAccountId === 'all'}
+                      onSelect={(v) => setActiveVideoId(v.id)}
+                    />
+                  ))}
+                </div>
               )}
             </div>
           </section>
@@ -780,6 +802,17 @@ export default function App() {
         defaultDateKey={selectedDateKey}
         onClose={() => setUploadModalOpen(false)}
         onUploadBatch={handleUploadBatch}
+      />
+
+      <VideoDetailModal
+        video={activeVideo}
+        account={activeVideo ? accountMap[activeVideo.account_id] : null}
+        onClose={() => setActiveVideoId(null)}
+        onUpdateDetails={handleUpdateVideoDetails}
+        onMarkPostedAndDeleteFile={handleMarkPostedAndDeleteFile}
+        onMarkPostedKeepFile={handleMarkPostedKeepFile}
+        onDeleteFileOnly={handleDeleteFileOnly}
+        onDeleteRecord={handleDeleteRecord}
       />
     </div>
   );
