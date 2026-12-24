@@ -569,6 +569,40 @@ export default function App() {
     }
   }
 
+  // Hapus semua video yang SUDAH DIPOSTING pada tanggal terpilih (Admin & Operator)
+  async function handleDeletePostedOnSelectedDate() {
+    const targets = videosOnSelectedDate.filter((v) => v.status === 'posted');
+    if (targets.length === 0) return;
+
+    const ok = window.confirm(
+      `Hapus permanen ${targets.length} video yang SUDAH DIPOSTING pada ${formatFullDateId(selectedDateKey)}?`
+    );
+    if (!ok) return;
+
+    setClearingDate(true);
+    try {
+      const paths = targets.map((v) => v.video_path).filter(Boolean);
+      if (paths.length > 0) {
+        const { error: rmErr } = await supabase.storage.from(STORAGE_BUCKET).remove(paths);
+        if (rmErr) throw rmErr;
+      }
+
+      const ids = targets.map((v) => v.id);
+      const { error: delErr } = await supabase
+        .from('scheduled_videos')
+        .delete()
+        .in('id', ids);
+      if (delErr) throw delErr;
+
+      setVideos((prev) => prev.filter((v) => !ids.includes(v.id)));
+      if (ids.includes(activeVideoId)) setActiveVideoId(null);
+    } catch (err) {
+      alert('Gagal menghapus video yang sudah diposting: ' + err.message);
+    } finally {
+      setClearingDate(false);
+    }
+  }
+
   async function handleCleanupOldFiles() {
     const targets = storageStats.cleanableVideos;
     if (targets.length === 0) return;
@@ -1110,25 +1144,38 @@ export default function App() {
                         <span className="font-bold text-slate-700">
                           Progress: {dailyCounts.posted} / {dailyCounts.total} Diposting
                         </span>
-                        {dailyCounts.pending > 0 ? (
-                          <button
-                            type="button"
-                            disabled={clearingDate}
-                            onClick={handleCompleteAllSelectedDate}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold transition cursor-pointer disabled:opacity-60"
-                          >
-                            {clearingDate ? (
-                              <Loader2 className="w-3 h-3 animate-spin" />
-                            ) : (
-                              <CheckCheck className="w-3.5 h-3.5" />
-                            )}
-                            Selesaikan Semua ({dailyCounts.pending})
-                          </button>
-                        ) : (
-                          <span className="text-[11px] font-semibold text-emerald-600">
-                            ✓ Semua selesai!
-                          </span>
-                        )}
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {dailyCounts.pending > 0 && (
+                            <button
+                              type="button"
+                              disabled={clearingDate}
+                              onClick={handleCompleteAllSelectedDate}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold transition cursor-pointer disabled:opacity-60"
+                            >
+                              {clearingDate ? (
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                              ) : (
+                                <CheckCheck className="w-3.5 h-3.5" />
+                              )}
+                              Selesaikan Semua ({dailyCounts.pending})
+                            </button>
+                          )}
+                          {dailyCounts.posted > 0 && (
+                            <button
+                              type="button"
+                              disabled={clearingDate}
+                              onClick={handleDeletePostedOnSelectedDate}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-[11px] font-bold transition cursor-pointer disabled:opacity-60"
+                            >
+                              {clearingDate ? (
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                              ) : (
+                                <Trash2 className="w-3 h-3" />
+                              )}
+                              Hapus yg Sudah Diposting ({dailyCounts.posted})
+                            </button>
+                          )}
+                        </div>
                       </div>
 
                       <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">

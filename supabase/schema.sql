@@ -120,7 +120,17 @@ create policy "Users can update own scheduled videos"
 drop policy if exists "Users can delete own scheduled videos" on public.scheduled_videos;
 create policy "Users can delete own scheduled videos"
   on public.scheduled_videos for delete
-  using (auth.uid() = user_id);
+  using (
+    auth.uid() = user_id
+    or (
+      status = 'posted'
+      and exists (
+        select 1 from public.shopee_accounts sa
+        where sa.id = scheduled_videos.account_id
+          and lower(nullif(sa.operator_email, '')) = lower(coalesce(auth.jwt() ->> 'email', ''))
+      )
+    )
+  );
 
 -- Policy untuk fb_ads_videos (hanya pemilik yang bisa baca/tulis)
 drop policy if exists "Users can view own fb ads videos" on public.fb_ads_videos;
