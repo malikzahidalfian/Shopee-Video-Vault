@@ -387,7 +387,7 @@ export default function App() {
           scheduled_date: scheduledDate,
           title: item.title,
           caption,
-          product_link: productLink,
+          product_link: item.productLink || productLink,
           video_path: storagePath,
           file_name: item.file.name,
           file_size: item.file.size,

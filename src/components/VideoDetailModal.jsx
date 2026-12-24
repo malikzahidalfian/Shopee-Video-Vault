@@ -18,6 +18,7 @@ import {
   Save,
   ArrowRightLeft,
   Image as ImageIcon,
+  Link2,
 } from 'lucide-react';
 import { supabase, STORAGE_BUCKET } from '../lib/supabase';
 import { formatBytes, formatFullDateId } from '../lib/format';
@@ -676,32 +677,63 @@ export default function VideoDetailModal({
             )}
           </div>
 
-          {/* Link Produk Shopee */}
-          {video.product_link && (
-            <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-3.5">
-              <div className="flex items-center justify-between gap-2 mb-1.5">
-                <span className="text-xs font-bold text-slate-700 uppercase tracking-wide">
-                  Link Produk Shopee
-                </span>
+          {/* Link Produk Shopee Siap Salin */}
+          <div className="rounded-2xl border border-orange-200 bg-orange-50/60 p-3.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#ee4d2d] uppercase tracking-wide">
+                <Link2 className="w-3.5 h-3.5" />
+                Link Produk Shopee
+              </span>
+              {video.product_link ? (
+                <div className="flex items-center gap-1.5">
+                  <a
+                    href={video.product_link}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-orange-200 hover:bg-orange-100 text-xs font-bold text-slate-700 transition"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    Buka
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => handleCopy(video.product_link, 'link')}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#ee4d2d] hover:bg-[#d73d1f] text-xs font-bold text-white shadow-2xs transition cursor-pointer"
+                  >
+                    {copiedField === 'link' ? (
+                      <>
+                        <Check className="w-3.5 h-3.5" />
+                        Tersalin!
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        Salin Link
+                      </>
+                    )}
+                  </button>
+                </div>
+              ) : !isOperatorMode ? (
                 <button
                   type="button"
-                  onClick={() => handleCopy(video.product_link, 'link')}
-                  className="text-xs font-bold text-[#ee4d2d] hover:underline cursor-pointer"
+                  onClick={() => setEditingMeta(true)}
+                  className="text-xs font-semibold text-[#ee4d2d] hover:underline cursor-pointer"
                 >
-                  {copiedField === 'link' ? '✓ Tersalin!' : 'Salin Link'}
+                  + Tambah Link Shopee
                 </button>
-              </div>
-              <a
-                href={video.product_link}
-                target="_blank"
-                rel="noreferrer"
-                className="text-xs text-blue-600 hover:underline flex items-center gap-1.5 break-all"
-              >
-                <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                <span>{video.product_link}</span>
-              </a>
+              ) : null}
             </div>
-          )}
+
+            {video.product_link ? (
+              <div className="p-2.5 rounded-xl bg-white border border-orange-200/80 text-xs text-slate-800 break-all font-mono select-all">
+                {video.product_link}
+              </div>
+            ) : (
+              <p className="text-xs text-slate-500 italic">
+                Belum ada link produk Shopee.
+              </p>
+            )}
+          </div>
 
           {/* Status Posting & Hemat Hosting */}
           <div className="pt-2 border-t border-slate-200 space-y-2.5">

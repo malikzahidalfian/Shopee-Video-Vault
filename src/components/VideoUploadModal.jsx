@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { X, Upload, Film, Loader2, AlertCircle, Trash2, Plus, Image as ImageIcon } from 'lucide-react';
+import { X, Upload, Film, Loader2, AlertCircle, Trash2, Plus, Image as ImageIcon, Link2 } from 'lucide-react';
 import { formatBytes } from '../lib/format';
 import { MAX_FILE_SIZE_BYTES } from '../lib/supabase';
 import { generateVideoThumbnail, processCoverImage } from '../lib/thumbnail';
@@ -69,6 +69,7 @@ export default function VideoUploadModal({
         id,
         file,
         title: fileNameToTitle(file.name),
+        productLink: '',
         thumbnailData: null,
       });
     }
@@ -100,6 +101,10 @@ export default function VideoUploadModal({
 
   function updateItemTitle(id, newTitle) {
     setItems((prev) => prev.map((it) => (it.id === id ? { ...it, title: newTitle } : it)));
+  }
+
+  function updateItemLink(id, newLink) {
+    setItems((prev) => prev.map((it) => (it.id === id ? { ...it, productLink: newLink } : it)));
   }
 
   async function updateItemCover(id, imageFile) {
@@ -136,6 +141,7 @@ export default function VideoUploadModal({
     const prepared = items.map((it) => ({
       ...it,
       title: it.title.trim() || fileNameToTitle(it.file.name) || 'Video Shopee',
+      productLink: (it.productLink || '').trim() || productLink.trim(),
     }));
 
     setUploading(true);
@@ -302,7 +308,7 @@ export default function VideoUploadModal({
                         </span>
                       </label>
 
-                      <div className="min-w-0 flex-1">
+                      <div className="min-w-0 flex-1 space-y-1.5">
                         <input
                           type="text"
                           disabled={uploading}
@@ -311,7 +317,18 @@ export default function VideoUploadModal({
                           placeholder="Judul video..."
                           className="w-full px-2.5 py-1 text-xs font-semibold text-slate-800 bg-white rounded-lg border border-slate-200 focus:border-[#ee4d2d] outline-none"
                         />
-                        <div className="flex items-center justify-between gap-2 mt-1">
+                        <div className="relative">
+                          <Link2 className="w-3 h-3 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="url"
+                            disabled={uploading}
+                            value={item.productLink || ''}
+                            onChange={(e) => updateItemLink(item.id, e.target.value)}
+                            placeholder="Link produk Shopee (https://s.shopee.co.id/...)"
+                            className="w-full pl-7 pr-2.5 py-1 text-[11px] text-slate-700 bg-white rounded-lg border border-slate-200 focus:border-[#ee4d2d] outline-none"
+                          />
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
                           <p className="text-[11px] text-slate-400 truncate">
                             {item.file.name} • {formatBytes(item.file.size)}
                           </p>
