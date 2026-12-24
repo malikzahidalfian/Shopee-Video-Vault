@@ -16,6 +16,7 @@ import {
   Film,
   Pencil,
   Save,
+  ArrowRightLeft,
 } from 'lucide-react';
 import { supabase, STORAGE_BUCKET } from '../lib/supabase';
 import { formatBytes, formatFullDateId } from '../lib/format';
@@ -23,6 +24,7 @@ import { formatBytes, formatFullDateId } from '../lib/format';
 export default function VideoDetailModal({
   video,
   account,
+  accounts = [],
   onClose,
   onUpdateDetails,
   onMarkPostedAndDeleteFile,
@@ -37,6 +39,9 @@ export default function VideoDetailModal({
   const [busyAction, setBusyAction] = useState('');
   const [copiedField, setCopiedField] = useState('');
   const [editingMeta, setEditingMeta] = useState(false);
+  const [movingAccount, setMovingAccount] = useState(false);
+  const [targetAccountId, setTargetAccountId] = useState('');
+  const [targetDate, setTargetDate] = useState('');
   const [editTitle, setEditTitle] = useState('');
   const [editCaption, setEditCaption] = useState('');
   const [editProductLink, setEditProductLink] = useState('');
@@ -44,12 +49,15 @@ export default function VideoDetailModal({
   useEffect(() => {
     setSignedUrl('');
     setEditingMeta(false);
+    setMovingAccount(false);
     if (video) {
       setEditTitle(video.title || '');
       setEditCaption(video.caption || '');
       setEditProductLink(video.product_link || '');
+      setTargetAccountId(video.account_id || '');
+      setTargetDate(video.scheduled_date || '');
     }
-  }, [video?.id]);
+  }, [video?.id, video?.account_id, video?.scheduled_date]);
 
   if (!video) return null;
 
@@ -188,6 +196,27 @@ export default function VideoDetailModal({
     }
   }
 
+  async function handleMoveAccount(e) {
+    e.preventDefault();
+    if (!targetAccountId) return;
+    if (targetAccountId === video.account_id && targetDate === video.scheduled_date) {
+      setMovingAccount(false);
+      return;
+    }
+    setBusyAction('move-account');
+    try {
+      await onUpdateDetails(video.id, {
+        account_id: targetAccountId,
+        scheduled_date: targetDate || video.scheduled_date,
+      });
+      setMovingAccount(false);
+      setCopiedField('moved');
+      setTimeout(() => setCopiedField(''), 2500);
+    } finally {
+      setBusyAction('');
+    }
+  }
+
   return (
     <div className="fixed inset-0 z-50 bg-slate-50 sm:bg-slate-900/60 sm:backdrop-blur-xs flex items-center justify-center sm:p-4">
       <div className="w-full h-full sm:h-auto sm:max-h-[92vh] sm:max-w-xl bg-white sm:rounded-2xl sm:shadow-2xl sm:border sm:border-slate-200 flex flex-col overflow-hidden">
@@ -280,7 +309,7 @@ export default function VideoDetailModal({
 
           {/* Judul & Info Tanggal */}
           <div className="flex items-start justify-between gap-2">
-            <div>
+            <div className="min-w-0">
               <h2 className="text-lg font-extrabold text-slate-900 leading-snug">
                 {video.title}
               </h2>
@@ -288,16 +317,113 @@ export default function VideoDetailModal({
                 Jadwal: {formatFullDateId(video.scheduled_date)}
                 {hasFile ? ` • ${formatBytes(video.file_size)}` : ''}
               </p>
+              {copiedField === 'moved' && (
+                <p className="text-xs font-semibold text-emerald-600 mt-1">
+                  ✓ Video berhasil dipindahkan!
+                </p>
+              )}
             </div>
-            <button
-              type="button"
-              onClick={() => setEditingMeta((v) => !v)}
-              className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 border border-slate-200 transition cursor-pointer"
-            >
-              <Pencil className="w-3.5 h-3.5" />
-              Edit
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {accounts.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMovingAccount((v) => !v);
+                    setEditingMeta(false);
+                  }}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                    movingAccount
+                      ? 'bg-orange-50 text-[#ee4d2d] border-orange-200'
+                      : 'text-slate-600 hover:bg-slate-100 border-slate-200'
+                  }`}
+                >
+                  <ArrowRightLeft className="w-3.5 h-3.5" />
+                  Pindah Akun
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingMeta((v) => !v);
+                  setMovingAccount(false);
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 border border-slate-200 transition cursor-pointer"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+                Edit
+              </button>
+            </div>
           </div>
+
+          {/* Form Pindah Akun Shopee (+ opsional ubah tanggal) */}
+          {movingAccount && (
+            <form
+              onSubmit={handleMoveAccount}
+              className="p-3.5 rounded-2xl bg-orange-50/70 border border-orange-200 space-y-3"
+            >
+              <div className="flex items-center gap-1.5 text-xs font-bold text-[#ee4d2d]">
+                <ArrowRightLeft className="w-3.5 h-3.5" />
+                Pindahkan ke Akun Shopee Lain
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Akun Shopee Tujuan
+                  </label>
+                  <select
+                    required
+                    value={targetAccountId}
+                    onChange={(e) => setTargetAccountId(e.target.value)}
+                    className="w-full px-3 py-2 text-sm rounded-xl border border-orange-200 bg-white focus:border-[#ee4d2d] outline-none"
+                  >
+                    {accounts.map((acc) => (
+                      <option key={acc.id} value={acc.id}>
+                        {acc.name}
+                        {acc.username ? ` (@${acc.username})` : ''}
+                        {acc.id === video.account_id ? ' — saat ini' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Tanggal Posting
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={targetDate}
+                    onChange={(e) => setTargetDate(e.target.value)}
+                    className="w-full px-3 py-2 text-sm rounded-xl border border-orange-200 bg-white focus:border-[#ee4d2d] outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setMovingAccount(false)}
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-white cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={busyAction === 'move-account'}
+                  className="px-4 py-1.5 rounded-lg bg-[#ee4d2d] hover:bg-[#d73d1f] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                >
+                  {busyAction === 'move-account' ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <ArrowRightLeft className="w-3.5 h-3.5" />
+                  )}
+                  Pindahkan
+                </button>
+              </div>
+            </form>
+          )}
 
           {/* Form Edit Judul/Caption/Link jika diklik Edit */}
           {editingMeta && (

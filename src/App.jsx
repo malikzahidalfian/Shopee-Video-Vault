@@ -1060,6 +1060,7 @@ export default function App() {
       <VideoDetailModal
         video={activeVideo}
         account={activeVideo ? accountMap[activeVideo.account_id] : null}
+        accounts={accounts}
         onClose={() => setActiveVideoId(null)}
         onUpdateDetails={handleUpdateVideoDetails}
         onMarkPostedAndDeleteFile={handleMarkPostedAndDeleteFile}
