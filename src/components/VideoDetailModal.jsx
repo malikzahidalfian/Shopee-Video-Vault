@@ -22,6 +22,7 @@ import {
 import { supabase, STORAGE_BUCKET } from '../lib/supabase';
 import { formatBytes, formatFullDateId } from '../lib/format';
 import { processCoverImage, downloadCoverImage } from '../lib/thumbnail';
+import { useBackButton } from '../lib/useBackButton';
 
 export default function VideoDetailModal({
   video,
@@ -50,6 +51,8 @@ export default function VideoDetailModal({
   const [editProductLink, setEditProductLink] = useState('');
   const [editCoverData, setEditCoverData] = useState(null);
   const editCoverInputRef = useRef(null);
+
+  useBackButton(Boolean(video), onClose);
 
   useEffect(() => {
     setSignedUrl('');

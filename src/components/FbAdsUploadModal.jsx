@@ -3,6 +3,7 @@ import { X, Upload, Megaphone, Loader2, AlertCircle, Link2, Image as ImageIcon }
 import { formatBytes } from '../lib/format';
 import { MAX_FILE_SIZE_BYTES } from '../lib/supabase';
 import { generateVideoThumbnail, processCoverImage } from '../lib/thumbnail';
+import { useBackButton } from '../lib/useBackButton';
 
 function fileNameToTitle(fileName) {
   return fileName.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
@@ -20,6 +21,8 @@ export default function FbAdsUploadModal({ open, onClose, onUpload }) {
   const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef(null);
   const coverInputRef = useRef(null);
+
+  useBackButton(open && !uploading, onClose);
 
   useEffect(() => {
     if (open) {

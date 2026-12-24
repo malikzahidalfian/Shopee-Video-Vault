@@ -28,6 +28,7 @@ import {
 } from './lib/supabase';
 import { toDateKey, formatFullDateId } from './lib/format';
 import { generateVideoThumbnail } from './lib/thumbnail';
+import { useBackButton } from './lib/useBackButton';
 import SetupRequired from './components/SetupRequired';
 import AuthScreen from './components/AuthScreen';
 import StorageBar from './components/StorageBar';
@@ -44,6 +45,10 @@ export default function App() {
 
   const [activeMenu, setActiveMenu] = useState('shopee'); // 'shopee' | 'fb_ads'
   const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  // Tombol Back HP tutup sidebar dulu atau kembali dari Facebook Ads ke Video Shopee
+  useBackButton(activeMenu === 'fb_ads', () => setActiveMenu('shopee'));
+  useBackButton(sidebarOpen, () => setSidebarOpen(false));
 
   const [accounts, setAccounts] = useState([]);
   const [videos, setVideos] = useState([]);

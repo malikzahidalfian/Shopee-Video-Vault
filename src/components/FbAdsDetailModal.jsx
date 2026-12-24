@@ -19,6 +19,7 @@ import {
 import { supabase, STORAGE_BUCKET } from '../lib/supabase';
 import { formatBytes } from '../lib/format';
 import { processCoverImage, downloadCoverImage } from '../lib/thumbnail';
+import { useBackButton } from '../lib/useBackButton';
 
 export default function FbAdsDetailModal({
   video,
@@ -39,6 +40,8 @@ export default function FbAdsDetailModal({
   const [editNotes, setEditNotes] = useState('');
   const [editCoverData, setEditCoverData] = useState(null);
   const editCoverInputRef = useRef(null);
+
+  useBackButton(Boolean(video), onClose);
 
   useEffect(() => {
     setSignedUrl('');

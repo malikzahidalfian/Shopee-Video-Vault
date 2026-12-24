@@ -3,6 +3,7 @@ import { X, Upload, Film, Loader2, AlertCircle, Trash2, Plus, Image as ImageIcon
 import { formatBytes } from '../lib/format';
 import { MAX_FILE_SIZE_BYTES } from '../lib/supabase';
 import { generateVideoThumbnail, processCoverImage } from '../lib/thumbnail';
+import { useBackButton } from '../lib/useBackButton';
 
 function fileNameToTitle(fileName) {
   return fileName.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
@@ -25,6 +26,8 @@ export default function VideoUploadModal({
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState({ current: 0, total: 0 });
   const fileInputRef = useRef(null);
+
+  useBackButton(open && !uploading, onClose);
 
   useEffect(() => {
     if (open) {

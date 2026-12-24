@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { X, Store, Loader2, Mail, Lock, AlertCircle, UserCheck } from 'lucide-react';
 import { ACCOUNT_COLORS } from '../lib/format';
+import { useBackButton } from '../lib/useBackButton';
 
 export default function AccountModal({ open, initialAccount, onClose, onSave }) {
   const [name, setName] = useState('');
@@ -10,6 +11,8 @@ export default function AccountModal({ open, initialAccount, onClose, onSave }) 
   const [color, setColor] = useState(ACCOUNT_COLORS[0]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+
+  useBackButton(open && !saving, onClose);
 
   useEffect(() => {
     if (open) {
