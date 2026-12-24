@@ -1,42 +1,30 @@
 import { useState } from 'react';
-import { Video, Lock, Mail, Loader2, ArrowRight } from 'lucide-react';
+import { Lock, Mail, Loader2, ArrowRight } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 
 export default function AuthScreen() {
-  const [mode, setMode] = useState('login'); // 'login' | 'signup'
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
 
   async function handleSubmit(e) {
     e.preventDefault();
     setError('');
-    setMessage('');
     setLoading(true);
 
     try {
-      if (mode === 'login') {
-        const { error: signInError } = await supabase.auth.signInWithPassword({
-          email: email.trim(),
-          password,
-        });
-        if (signInError) throw signInError;
-      } else {
-        const { data, error: signUpError } = await supabase.auth.signUp({
-          email: email.trim(),
-          password,
-        });
-        if (signUpError) throw signUpError;
-        if (!data.session) {
-          setMessage(
-            'Akun berhasil dibuat! Cek email Anda untuk verifikasi, atau matikan "Confirm email" di Supabase Dashboard jika ingin langsung masuk.'
-          );
-        }
-      }
+      const { error: signInError } = await supabase.auth.signInWithPassword({
+        email: email.trim().toLowerCase(),
+        password,
+      });
+      if (signInError) throw signInError;
     } catch (err) {
-      setError(err.message || 'Terjadi kesalahan saat autentikasi.');
+      setError(
+        err.message?.toLowerCase().includes('invalid login')
+          ? 'Email atau password salah. Pastikan sesuai dengan yang dibuat di panel Admin.'
+          : err.message || 'Gagal masuk. Silakan coba lagi.'
+      );
     } finally {
       setLoading(false);
     }
@@ -55,52 +43,13 @@ export default function AuthScreen() {
             Shopee Video Vault
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            Jadwal & penyimpanan video Shopee per akun
+            Masuk sebagai Admin atau Operator Akun Shopee
           </p>
-        </div>
-
-        <div className="grid grid-cols-2 p-1 bg-slate-100 rounded-xl mb-6">
-          <button
-            type="button"
-            onClick={() => {
-              setMode('login');
-              setError('');
-              setMessage('');
-            }}
-            className={`py-2 text-sm font-semibold rounded-lg transition-all ${
-              mode === 'login'
-                ? 'bg-white text-slate-900 shadow-sm'
-                : 'text-slate-500 hover:text-slate-700'
-            }`}
-          >
-            Masuk
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMode('signup');
-              setError('');
-              setMessage('');
-            }}
-            className={`py-2 text-sm font-semibold rounded-lg transition-all ${
-              mode === 'signup'
-                ? 'bg-white text-slate-900 shadow-sm'
-                : 'text-slate-500 hover:text-slate-700'
-            }`}
-          >
-            Daftar Baru
-          </button>
         </div>
 
         {error && (
           <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs leading-relaxed">
             {error}
-          </div>
-        )}
-
-        {message && (
-          <div className="mb-4 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs leading-relaxed">
-            {message}
           </div>
         )}
 
@@ -130,7 +79,7 @@ export default function AuthScreen() {
                 minLength={6}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Minimal 6 karakter"
+                placeholder="Masukkan password"
                 className="w-full pl-10 pr-3.5 py-2.5 text-sm rounded-xl border border-slate-200 focus:border-[#ee4d2d] focus:ring-2 focus:ring-orange-100 outline-none transition"
               />
             </div>
@@ -144,11 +93,11 @@ export default function AuthScreen() {
             {loading ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
-                Memproses...
+                Masuk...
               </>
             ) : (
               <>
-                {mode === 'login' ? 'Masuk ke Dashboard' : 'Buat Akun'}
+                Masuk
                 <ArrowRight className="w-4 h-4" />
               </>
             )}

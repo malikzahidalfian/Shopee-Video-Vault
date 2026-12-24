@@ -1,4 +1,4 @@
-const CACHE_NAME = 'shopee-video-vault-v1';
+const CACHE_NAME = 'shopee-video-vault-v2';
 
 self.addEventListener('install', () => {
   self.skipWaiting();

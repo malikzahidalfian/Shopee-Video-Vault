@@ -20,7 +20,12 @@ import {
   UserCheck,
   CheckCheck,
 } from 'lucide-react';
-import { supabase, isSupabaseConfigured, STORAGE_BUCKET } from './lib/supabase';
+import {
+  supabase,
+  isSupabaseConfigured,
+  STORAGE_BUCKET,
+  createOperatorAuthUser,
+} from './lib/supabase';
 import { toDateKey, formatFullDateId } from './lib/format';
 import { generateVideoThumbnail } from './lib/thumbnail';
 import SetupRequired from './components/SetupRequired';
@@ -267,7 +272,23 @@ export default function App() {
   // ==========================
   // CRUD VIDEO SHOPEE
   // ==========================
-  async function handleSaveAccount({ id, name, username, operator_email, color }) {
+  async function handleSaveAccount({
+    id,
+    name,
+    username,
+    operator_email,
+    operator_password,
+    color,
+  }) {
+    let createdOperatorNote = '';
+
+    if (operator_email && operator_password) {
+      const res = await createOperatorAuthUser(operator_email, operator_password);
+      createdOperatorNote = res.alreadyExists
+        ? `Email operator ${operator_email} sudah terdaftar dan terhubung ke akun "${name}".`
+        : `Login operator berhasil dibuat!\n\nEmail: ${operator_email}\nPassword: ${operator_password}\n\nStaf bisa langsung Masuk menggunakan data tersebut.`;
+    }
+
     if (id) {
       const { data, error } = await supabase
         .from('shopee_accounts')
@@ -276,8 +297,7 @@ export default function App() {
         .select()
         .single();
       if (error) {
-        alert('Gagal mengubah akun: ' + error.message);
-        return;
+        throw new Error('Gagal mengubah akun: ' + error.message);
       }
       setAccounts((prev) => prev.map((a) => (a.id === id ? data : a)));
     } else {
@@ -293,11 +313,14 @@ export default function App() {
         .select()
         .single();
       if (error) {
-        alert('Gagal menambah akun: ' + error.message);
-        return;
+        throw new Error('Gagal menambah akun: ' + error.message);
       }
       setAccounts((prev) => [...prev, data]);
       setSelectedAccountId(data.id);
+    }
+
+    if (createdOperatorNote) {
+      alert(createdOperatorNote);
     }
   }
 
