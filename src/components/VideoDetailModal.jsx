@@ -458,14 +458,28 @@ export default function VideoDetailModal({
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Caption & Hashtag
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="block text-xs font-bold text-slate-700">
+                    Caption & Hashtag
+                  </label>
+                  <span
+                    className={`text-[11px] font-bold ${
+                      editCaption.length >= 150
+                        ? 'text-red-600'
+                        : editCaption.length >= 130
+                          ? 'text-amber-600'
+                          : 'text-slate-400'
+                    }`}
+                  >
+                    {editCaption.length} / 150
+                  </span>
+                </div>
                 <textarea
                   rows={3}
+                  maxLength={150}
                   value={editCaption}
-                  onChange={(e) => setEditCaption(e.target.value)}
-                  placeholder="Tulis caption & hashtag Shopee..."
+                  onChange={(e) => setEditCaption(e.target.value.slice(0, 150))}
+                  placeholder="Tulis caption & hashtag Shopee (maks. 150 karakter)..."
                   className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 bg-white focus:border-[#ee4d2d] outline-none resize-none"
                 />
               </div>
@@ -605,9 +619,16 @@ export default function VideoDetailModal({
           {/* Kolom Caption Siap Salin */}
           <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-3.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-slate-700 uppercase tracking-wide">
-                Caption Siap Salin
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-bold text-slate-700 uppercase tracking-wide">
+                  Caption Siap Salin
+                </span>
+                {video.caption && (
+                  <span className="text-[11px] font-semibold text-slate-400">
+                    ({video.caption.length}/150)
+                  </span>
+                )}
+              </div>
               {video.caption ? (
                 <button
                   type="button"
