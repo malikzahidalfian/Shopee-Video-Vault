@@ -16,6 +16,9 @@ import {
   X,
   Megaphone,
   ShoppingBag,
+  ShieldCheck,
+  UserCheck,
+  CheckCheck,
 } from 'lucide-react';
 import { supabase, isSupabaseConfigured, STORAGE_BUCKET } from './lib/supabase';
 import { toDateKey, formatFullDateId } from './lib/format';
@@ -55,6 +58,7 @@ export default function App() {
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [activeVideoId, setActiveVideoId] = useState(null);
   const [cleaningOld, setCleaningOld] = useState(false);
+  const [clearingDate, setClearingDate] = useState(false);
   const [installPrompt, setInstallPrompt] = useState(null);
 
   useEffect(() => {
@@ -148,6 +152,25 @@ export default function App() {
       setFbAdsVideos([]);
     }
   }, [session?.user, fetchData]);
+
+  // Deteksi Mode Operator (login staf yang ditugaskan ke akun Shopee tertentu)
+  const isOperatorMode = useMemo(() => {
+    if (!session?.user || accounts.length === 0) return false;
+    return accounts.every((a) => a.user_id !== session.user.id);
+  }, [session?.user, accounts]);
+
+  // Jika Mode Operator, otomatis kunci ke akun yang ditugaskan & menu Video Shopee
+  useEffect(() => {
+    if (isOperatorMode && accounts.length > 0) {
+      setActiveMenu('shopee');
+      if (
+        selectedAccountId === 'all' ||
+        !accounts.some((a) => a.id === selectedAccountId)
+      ) {
+        setSelectedAccountId(accounts[0].id);
+      }
+    }
+  }, [isOperatorMode, accounts, selectedAccountId]);
 
   // Peta akun untuk lookup cepat
   const accountMap = useMemo(() => {
@@ -244,11 +267,11 @@ export default function App() {
   // ==========================
   // CRUD VIDEO SHOPEE
   // ==========================
-  async function handleSaveAccount({ id, name, username, color }) {
+  async function handleSaveAccount({ id, name, username, operator_email, color }) {
     if (id) {
       const { data, error } = await supabase
         .from('shopee_accounts')
-        .update({ name, username, color })
+        .update({ name, username, operator_email: operator_email || '', color })
         .eq('id', id)
         .select()
         .single();
@@ -264,6 +287,7 @@ export default function App() {
           user_id: session.user.id,
           name,
           username,
+          operator_email: operator_email || '',
           color,
         })
         .select()
@@ -461,6 +485,90 @@ export default function App() {
     setVideos((prev) => prev.filter((v) => v.id !== video.id));
   }
 
+  // Kosongkan semua video pada tanggal terpilih (khusus Admin — hapus permanen file + jadwal)
+  async function handleClearSelectedDate() {
+    const targets = videosOnSelectedDate;
+    if (targets.length === 0) return;
+
+    const scopeLabel =
+      selectedAccountId === 'all'
+        ? 'SEMUA akun Shopee'
+        : `akun "${accountMap[selectedAccountId]?.name || ''}"`;
+
+    const ok = window.confirm(
+      `Kosongkan ${targets.length} video pada ${formatFullDateId(selectedDateKey)} untuk ${scopeLabel}? Semua file video & jadwal di tanggal ini akan dihapus permanen.`
+    );
+    if (!ok) return;
+
+    setClearingDate(true);
+    try {
+      const paths = targets.map((v) => v.video_path).filter(Boolean);
+      if (paths.length > 0) {
+        const { error: rmErr } = await supabase.storage.from(STORAGE_BUCKET).remove(paths);
+        if (rmErr) throw rmErr;
+      }
+
+      const ids = targets.map((v) => v.id);
+      const { error: delErr } = await supabase
+        .from('scheduled_videos')
+        .delete()
+        .in('id', ids);
+      if (delErr) throw delErr;
+
+      setVideos((prev) => prev.filter((v) => !ids.includes(v.id)));
+      if (ids.includes(activeVideoId)) setActiveVideoId(null);
+    } catch (err) {
+      alert('Gagal mengosongkan tanggal ini: ' + err.message);
+    } finally {
+      setClearingDate(false);
+    }
+  }
+
+  // Tandai semua video pending di tanggal terpilih sebagai sudah diposting & hapus filenya (Admin & Operator)
+  async function handleCompleteAllSelectedDate() {
+    const targets = videosOnSelectedDate.filter((v) => v.status !== 'posted');
+    if (targets.length === 0) return;
+
+    const ok = window.confirm(
+      `Tandai semua ${targets.length} video pada ${formatFullDateId(selectedDateKey)} sebagai SUDAH DIPOSTING dan hapus file videonya dari storage?`
+    );
+    if (!ok) return;
+
+    setClearingDate(true);
+    try {
+      const paths = targets.map((v) => v.video_path).filter(Boolean);
+      if (paths.length > 0) {
+        const { error: rmErr } = await supabase.storage.from(STORAGE_BUCKET).remove(paths);
+        if (rmErr) throw rmErr;
+      }
+
+      const ids = targets.map((v) => v.id);
+      const postedAt = new Date().toISOString();
+      const { error: updErr } = await supabase
+        .from('scheduled_videos')
+        .update({
+          status: 'posted',
+          video_path: null,
+          file_size: 0,
+          posted_at: postedAt,
+        })
+        .in('id', ids);
+      if (updErr) throw updErr;
+
+      setVideos((prev) =>
+        prev.map((v) =>
+          ids.includes(v.id)
+            ? { ...v, status: 'posted', video_path: null, file_size: 0, posted_at: postedAt }
+            : v
+        )
+      );
+    } catch (err) {
+      alert('Gagal menyelesaikan semua video: ' + err.message);
+    } finally {
+      setClearingDate(false);
+    }
+  }
+
   async function handleCleanupOldFiles() {
     const targets = storageStats.cleanableVideos;
     if (targets.length === 0) return;
@@ -645,6 +753,28 @@ export default function App() {
 
       {/* Menu Navigasi */}
       <nav className="p-3 space-y-1.5 flex-1 overflow-y-auto">
+        <div className="px-2.5 pt-1 pb-2">
+          <span
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold ${
+              isOperatorMode
+                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                : 'bg-slate-100 text-slate-700 border border-slate-200'
+            }`}
+          >
+            {isOperatorMode ? (
+              <>
+                <UserCheck className="w-3.5 h-3.5" />
+                Mode Operator
+              </>
+            ) : (
+              <>
+                <ShieldCheck className="w-3.5 h-3.5 text-[#ee4d2d]" />
+                Mode Admin
+              </>
+            )}
+          </span>
+        </div>
+
         <p className="px-2.5 pt-1 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
           Menu Utama
         </p>
@@ -675,42 +805,46 @@ export default function App() {
           )}
         </button>
 
-        <button
-          type="button"
-          onClick={() => selectMenu('fb_ads')}
-          className={`w-full px-3 py-2.5 rounded-xl text-sm font-bold flex items-center justify-between gap-2 transition cursor-pointer ${
-            activeMenu === 'fb_ads'
-              ? 'bg-blue-50 text-blue-700 border border-blue-200/80 shadow-2xs'
-              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 border border-transparent'
-          }`}
-        >
-          <span className="flex items-center gap-2.5">
-            <Megaphone className="w-4 h-4 shrink-0" />
-            <span>Video Facebook Ads</span>
-          </span>
-          {fbAdsVideos.length > 0 && (
-            <span
-              className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                activeMenu === 'fb_ads'
-                  ? 'bg-blue-600 text-white'
-                  : 'bg-slate-200 text-slate-700'
-              }`}
-            >
-              {fbAdsVideos.length}
+        {!isOperatorMode && (
+          <button
+            type="button"
+            onClick={() => selectMenu('fb_ads')}
+            className={`w-full px-3 py-2.5 rounded-xl text-sm font-bold flex items-center justify-between gap-2 transition cursor-pointer ${
+              activeMenu === 'fb_ads'
+                ? 'bg-blue-50 text-blue-700 border border-blue-200/80 shadow-2xs'
+                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 border border-transparent'
+            }`}
+          >
+            <span className="flex items-center gap-2.5">
+              <Megaphone className="w-4 h-4 shrink-0" />
+              <span>Video Facebook Ads</span>
             </span>
-          )}
-        </button>
+            {fbAdsVideos.length > 0 && (
+              <span
+                className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                  activeMenu === 'fb_ads'
+                    ? 'bg-blue-600 text-white'
+                    : 'bg-slate-200 text-slate-700'
+                }`}
+              >
+                {fbAdsVideos.length}
+              </span>
+            )}
+          </button>
+        )}
       </nav>
 
-      {/* Footer Sidebar: Kuota Storage & Logout */}
+      {/* Footer Sidebar: Kuota Storage (Khusus Admin) & Logout */}
       <div className="p-3 border-t border-slate-100 space-y-2.5 shrink-0">
-        <StorageBar
-          totalBytes={storageStats.totalBytes}
-          activeFileCount={storageStats.activeFileCount}
-          cleanableCount={storageStats.cleanableVideos.length}
-          cleaning={cleaningOld}
-          onCleanupOldFiles={handleCleanupOldFiles}
-        />
+        {!isOperatorMode && (
+          <StorageBar
+            totalBytes={storageStats.totalBytes}
+            activeFileCount={storageStats.activeFileCount}
+            cleanableCount={storageStats.cleanableVideos.length}
+            cleaning={cleaningOld}
+            onCleanupOldFiles={handleCleanupOldFiles}
+          />
+        )}
 
         <button
           type="button"
@@ -804,33 +938,37 @@ export default function App() {
                 <div className="flex items-center justify-between gap-2 mb-2.5">
                   <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
                     <Store className="w-4 h-4 text-[#ee4d2d]" />
-                    <span>Akun Shopee</span>
+                    <span>{isOperatorMode ? 'Akun Shopee Anda' : 'Akun Shopee'}</span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingAccount(null);
-                      setAccountModalOpen(true);
-                    }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-orange-50 hover:bg-orange-100 text-[#ee4d2d] text-xs font-bold transition cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    Tambah Akun
-                  </button>
+                  {!isOperatorMode && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingAccount(null);
+                        setAccountModalOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-orange-50 hover:bg-orange-100 text-[#ee4d2d] text-xs font-bold transition cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Tambah Akun
+                    </button>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedAccountId('all')}
-                    className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                      selectedAccountId === 'all'
-                        ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
-                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                    }`}
-                  >
-                    Semua Akun ({accounts.length})
-                  </button>
+                  {!isOperatorMode && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedAccountId('all')}
+                      className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                        selectedAccountId === 'all'
+                          ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      Semua Akun ({accounts.length})
+                    </button>
+                  )}
 
                   {accounts.map((acc) => {
                     const active = selectedAccountId === acc.id;
@@ -858,9 +996,17 @@ export default function App() {
                               @{acc.username}
                             </span>
                           )}
+                          {!isOperatorMode && acc.operator_email && (
+                            <span
+                              title={`Operator: ${acc.operator_email}`}
+                              className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[10px] font-semibold"
+                            >
+                              Operator
+                            </span>
+                          )}
                         </button>
 
-                        {active && (
+                        {active && !isOperatorMode && (
                           <div className="flex items-center pr-1.5 border-l border-orange-200/80 pl-1 gap-0.5">
                             <button
                               type="button"
@@ -868,7 +1014,7 @@ export default function App() {
                                 setEditingAccount(acc);
                                 setAccountModalOpen(true);
                               }}
-                              title="Edit akun"
+                              title="Edit akun & email operator"
                               className="p-1 rounded-md text-slate-500 hover:text-slate-900 hover:bg-white cursor-pointer"
                             >
                               <Pencil className="w-3 h-3" />
@@ -920,32 +1066,69 @@ export default function App() {
                       </h2>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (accounts.length === 0) {
-                          setEditingAccount(null);
-                          setAccountModalOpen(true);
-                        } else {
-                          setUploadModalOpen(true);
-                        }
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#ee4d2d] hover:bg-[#d73d1f] text-white text-xs font-bold shadow-sm shadow-orange-200 transition cursor-pointer"
-                    >
-                      <Upload className="w-3.5 h-3.5" />
-                      Upload Video
-                    </button>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {!isOperatorMode && videosOnSelectedDate.length > 0 && (
+                        <button
+                          type="button"
+                          disabled={clearingDate}
+                          onClick={handleClearSelectedDate}
+                          title="Hapus semua video & file di tanggal ini"
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-bold transition cursor-pointer disabled:opacity-60"
+                        >
+                          {clearingDate ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Trash2 className="w-3.5 h-3.5" />
+                          )}
+                          Kosongkan
+                        </button>
+                      )}
+
+                      {!isOperatorMode && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (accounts.length === 0) {
+                              setEditingAccount(null);
+                              setAccountModalOpen(true);
+                            } else {
+                              setUploadModalOpen(true);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#ee4d2d] hover:bg-[#d73d1f] text-white text-xs font-bold shadow-sm shadow-orange-200 transition cursor-pointer"
+                        >
+                          <Upload className="w-3.5 h-3.5" />
+                          Upload Video
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   {dailyCounts.total > 0 && (
                     <div className="px-4 sm:px-5 py-3 bg-slate-50/80 border-b border-slate-100 space-y-2.5">
-                      <div className="flex items-center justify-between gap-2 text-xs">
+                      <div className="flex items-center justify-between gap-2 text-xs flex-wrap">
                         <span className="font-bold text-slate-700">
                           Progress: {dailyCounts.posted} / {dailyCounts.total} Diposting
                         </span>
-                        <span className="text-[11px] text-slate-500">
-                          Klik cover untuk detail & download
-                        </span>
+                        {dailyCounts.pending > 0 ? (
+                          <button
+                            type="button"
+                            disabled={clearingDate}
+                            onClick={handleCompleteAllSelectedDate}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold transition cursor-pointer disabled:opacity-60"
+                          >
+                            {clearingDate ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <CheckCheck className="w-3.5 h-3.5" />
+                            )}
+                            Selesaikan Semua ({dailyCounts.pending})
+                          </button>
+                        ) : (
+                          <span className="text-[11px] font-semibold text-emerald-600">
+                            ✓ Semua selesai!
+                          </span>
+                        )}
                       </div>
 
                       <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
@@ -1061,6 +1244,7 @@ export default function App() {
         video={activeVideo}
         account={activeVideo ? accountMap[activeVideo.account_id] : null}
         accounts={accounts}
+        isOperatorMode={isOperatorMode}
         onClose={() => setActiveVideoId(null)}
         onUpdateDetails={handleUpdateVideoDetails}
         onMarkPostedAndDeleteFile={handleMarkPostedAndDeleteFile}

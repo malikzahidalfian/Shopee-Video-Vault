@@ -10,6 +10,7 @@ create table if not exists public.shopee_accounts (
   name text not null,
   username text default '',
   color text not null default '#ee4d2d',
+  operator_email text default '',
   created_at timestamptz not null default now()
 );
 
@@ -47,6 +48,7 @@ create table if not exists public.fb_ads_videos (
 
 -- Index untuk mempercepat query kalender, akun, dan FB Ads
 create index if not exists idx_shopee_accounts_user_id on public.shopee_accounts(user_id);
+create index if not exists idx_shopee_accounts_operator_email on public.shopee_accounts(lower(operator_email));
 create index if not exists idx_scheduled_videos_user_date on public.scheduled_videos(user_id, scheduled_date);
 create index if not exists idx_scheduled_videos_account_date on public.scheduled_videos(account_id, scheduled_date);
 create index if not exists idx_fb_ads_videos_user_created on public.fb_ads_videos(user_id, created_at desc);
@@ -61,11 +63,14 @@ alter table public.shopee_accounts enable row level security;
 alter table public.scheduled_videos enable row level security;
 alter table public.fb_ads_videos enable row level security;
 
--- Policy untuk shopee_accounts (hanya pemilik yang bisa baca/tulis)
+-- Policy untuk shopee_accounts (Admin pemilik ATAU Operator yang ditugaskan)
 drop policy if exists "Users can view own shopee accounts" on public.shopee_accounts;
 create policy "Users can view own shopee accounts"
   on public.shopee_accounts for select
-  using (auth.uid() = user_id);
+  using (
+    auth.uid() = user_id
+    or lower(nullif(operator_email, '')) = lower(coalesce(auth.jwt() ->> 'email', ''))
+  );
 
 drop policy if exists "Users can insert own shopee accounts" on public.shopee_accounts;
 create policy "Users can insert own shopee accounts"
@@ -82,11 +87,18 @@ create policy "Users can delete own shopee accounts"
   on public.shopee_accounts for delete
   using (auth.uid() = user_id);
 
--- Policy untuk scheduled_videos (hanya pemilik yang bisa baca/tulis)
+-- Policy untuk scheduled_videos (Admin pemilik ATAU Operator akun terkait)
 drop policy if exists "Users can view own scheduled videos" on public.scheduled_videos;
 create policy "Users can view own scheduled videos"
   on public.scheduled_videos for select
-  using (auth.uid() = user_id);
+  using (
+    auth.uid() = user_id
+    or exists (
+      select 1 from public.shopee_accounts sa
+      where sa.id = scheduled_videos.account_id
+        and lower(nullif(sa.operator_email, '')) = lower(coalesce(auth.jwt() ->> 'email', ''))
+    )
+  );
 
 drop policy if exists "Users can insert own scheduled videos" on public.scheduled_videos;
 create policy "Users can insert own scheduled videos"
@@ -96,7 +108,14 @@ create policy "Users can insert own scheduled videos"
 drop policy if exists "Users can update own scheduled videos" on public.scheduled_videos;
 create policy "Users can update own scheduled videos"
   on public.scheduled_videos for update
-  using (auth.uid() = user_id);
+  using (
+    auth.uid() = user_id
+    or exists (
+      select 1 from public.shopee_accounts sa
+      where sa.id = scheduled_videos.account_id
+        and lower(nullif(sa.operator_email, '')) = lower(coalesce(auth.jwt() ->> 'email', ''))
+    )
+  );
 
 drop policy if exists "Users can delete own scheduled videos" on public.scheduled_videos;
 create policy "Users can delete own scheduled videos"
@@ -153,7 +172,16 @@ create policy "Users can view own videos"
   to authenticated
   using (
     bucket_id = 'shopee-videos'
-    and (storage.foldername(name))[1] = auth.uid()::text
+    and (
+      (storage.foldername(name))[1] = auth.uid()::text
+      or exists (
+        select 1
+        from public.scheduled_videos sv
+        join public.shopee_accounts sa on sa.id = sv.account_id
+        where sv.video_path = storage.objects.name
+          and lower(nullif(sa.operator_email, '')) = lower(coalesce(auth.jwt() ->> 'email', ''))
+      )
+    )
   );
 
 drop policy if exists "Users can update own videos" on storage.objects;
@@ -171,5 +199,14 @@ create policy "Users can delete own videos"
   to authenticated
   using (
     bucket_id = 'shopee-videos'
-    and (storage.foldername(name))[1] = auth.uid()::text
+    and (
+      (storage.foldername(name))[1] = auth.uid()::text
+      or exists (
+        select 1
+        from public.scheduled_videos sv
+        join public.shopee_accounts sa on sa.id = sv.account_id
+        where sv.video_path = storage.objects.name
+          and lower(nullif(sa.operator_email, '')) = lower(coalesce(auth.jwt() ->> 'email', ''))
+      )
+    )
   );

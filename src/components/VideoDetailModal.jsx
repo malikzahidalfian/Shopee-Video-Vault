@@ -27,6 +27,7 @@ export default function VideoDetailModal({
   video,
   account,
   accounts = [],
+  isOperatorMode = false,
   onClose,
   onUpdateDetails,
   onMarkPostedAndDeleteFile,
@@ -339,36 +340,38 @@ export default function VideoDetailModal({
                 </p>
               )}
             </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              {accounts.length > 0 && (
+            {!isOperatorMode && (
+              <div className="flex items-center gap-1.5 shrink-0">
+                {accounts.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMovingAccount((v) => !v);
+                      setEditingMeta(false);
+                    }}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                      movingAccount
+                        ? 'bg-orange-50 text-[#ee4d2d] border-orange-200'
+                        : 'text-slate-600 hover:bg-slate-100 border-slate-200'
+                    }`}
+                  >
+                    <ArrowRightLeft className="w-3.5 h-3.5" />
+                    Pindah Akun
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
-                    setMovingAccount((v) => !v);
-                    setEditingMeta(false);
+                    setEditingMeta((v) => !v);
+                    setMovingAccount(false);
                   }}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
-                    movingAccount
-                      ? 'bg-orange-50 text-[#ee4d2d] border-orange-200'
-                      : 'text-slate-600 hover:bg-slate-100 border-slate-200'
-                  }`}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 border border-slate-200 transition cursor-pointer"
                 >
-                  <ArrowRightLeft className="w-3.5 h-3.5" />
-                  Pindah Akun
+                  <Pencil className="w-3.5 h-3.5" />
+                  Edit
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingMeta((v) => !v);
-                  setMovingAccount(false);
-                }}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 border border-slate-200 transition cursor-pointer"
-              >
-                <Pencil className="w-3.5 h-3.5" />
-                Edit
-              </button>
-            </div>
+              </div>
+            )}
           </div>
 
           {/* Form Pindah Akun Shopee (+ opsional ubah tanggal) */}
@@ -647,7 +650,7 @@ export default function VideoDetailModal({
                     </>
                   )}
                 </button>
-              ) : (
+              ) : !isOperatorMode ? (
                 <button
                   type="button"
                   onClick={() => setEditingMeta(true)}
@@ -655,7 +658,7 @@ export default function VideoDetailModal({
                 >
                   + Tambah Caption
                 </button>
-              )}
+              ) : null}
             </div>
 
             {video.caption ? (
@@ -765,23 +768,25 @@ export default function VideoDetailModal({
               </button>
             )}
 
-            <button
-              type="button"
-              disabled={Boolean(busyAction)}
-              onClick={() => {
-                if (window.confirm(`Hapus permanen jadwal "${video.title}"?`)) {
-                  runAction('delete-record', () => onDeleteRecord(video), true);
-                }
-              }}
-              className="w-full py-2.5 px-4 rounded-xl text-red-600 hover:bg-red-50 text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
-            >
-              {busyAction === 'delete-record' ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Trash2 className="w-3.5 h-3.5" />
-              )}
-              Hapus Jadwal Permanen
-            </button>
+            {!isOperatorMode && (
+              <button
+                type="button"
+                disabled={Boolean(busyAction)}
+                onClick={() => {
+                  if (window.confirm(`Hapus permanen jadwal "${video.title}"?`)) {
+                    runAction('delete-record', () => onDeleteRecord(video), true);
+                  }
+                }}
+                className="w-full py-2.5 px-4 rounded-xl text-red-600 hover:bg-red-50 text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
+              >
+                {busyAction === 'delete-record' ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="w-3.5 h-3.5" />
+                )}
+                Hapus Jadwal Permanen
+              </button>
+            )}
           </div>
         </div>
       </div>

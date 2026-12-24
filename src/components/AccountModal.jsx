@@ -1,10 +1,11 @@
 import { useState, useEffect } from 'react';
-import { X, Store, Loader2 } from 'lucide-react';
+import { X, Store, Loader2, Mail } from 'lucide-react';
 import { ACCOUNT_COLORS } from '../lib/format';
 
 export default function AccountModal({ open, initialAccount, onClose, onSave }) {
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
+  const [operatorEmail, setOperatorEmail] = useState('');
   const [color, setColor] = useState(ACCOUNT_COLORS[0]);
   const [saving, setSaving] = useState(false);
 
@@ -12,6 +13,7 @@ export default function AccountModal({ open, initialAccount, onClose, onSave }) 
     if (open) {
       setName(initialAccount?.name || '');
       setUsername(initialAccount?.username || '');
+      setOperatorEmail(initialAccount?.operator_email || '');
       setColor(initialAccount?.color || ACCOUNT_COLORS[0]);
     }
   }, [open, initialAccount]);
@@ -27,6 +29,7 @@ export default function AccountModal({ open, initialAccount, onClose, onSave }) 
         id: initialAccount?.id,
         name: name.trim(),
         username: username.trim().replace(/^@/, ''),
+        operator_email: operatorEmail.trim().toLowerCase(),
         color,
       });
       onClose();
@@ -86,6 +89,25 @@ export default function AccountModal({ open, initialAccount, onClose, onSave }) 
                 className="w-full pl-8 pr-3.5 py-2.5 text-sm rounded-xl border border-slate-200 focus:border-[#ee4d2d] focus:ring-2 focus:ring-orange-100 outline-none"
               />
             </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              Email Login Operator (Opsional)
+            </label>
+            <div className="relative">
+              <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="email"
+                value={operatorEmail}
+                onChange={(e) => setOperatorEmail(e.target.value)}
+                placeholder="operator.akun1@gmail.com"
+                className="w-full pl-10 pr-3.5 py-2.5 text-sm rounded-xl border border-slate-200 focus:border-[#ee4d2d] focus:ring-2 focus:ring-orange-100 outline-none"
+              />
+            </div>
+            <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
+              Jika diisi, staf yang login pakai email ini <strong>hanya bisa melihat akun ini saja</strong> (tidak bisa lihat akun lain / upload video).
+            </p>
           </div>
 
           <div>
