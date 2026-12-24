@@ -1,8 +1,8 @@
 import { useState, useEffect, useRef } from 'react';
-import { X, Upload, Film, Loader2, AlertCircle, Trash2, Plus } from 'lucide-react';
+import { X, Upload, Film, Loader2, AlertCircle, Trash2, Plus, Image as ImageIcon } from 'lucide-react';
 import { formatBytes } from '../lib/format';
 import { MAX_FILE_SIZE_BYTES } from '../lib/supabase';
-import { generateVideoThumbnail } from '../lib/thumbnail';
+import { generateVideoThumbnail, processCoverImage } from '../lib/thumbnail';
 
 function fileNameToTitle(fileName) {
   return fileName.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
@@ -76,12 +76,14 @@ export default function VideoUploadModal({
 
     if (validItems.length > 0) {
       setItems((prev) => [...prev, ...validItems]);
-      // Generate thumbnail di background untuk tiap video
+      // Generate thumbnail di background untuk tiap video (hanya jika belum ada cover custom)
       validItems.forEach((item) => {
         generateVideoThumbnail(item.file).then((thumb) => {
           if (!thumb) return;
           setItems((prev) =>
-            prev.map((it) => (it.id === item.id ? { ...it, thumbnailData: thumb } : it))
+            prev.map((it) =>
+              it.id === item.id && !it.hasCustomCover ? { ...it, thumbnailData: thumb } : it
+            )
           );
         });
       });
@@ -95,6 +97,20 @@ export default function VideoUploadModal({
 
   function updateItemTitle(id, newTitle) {
     setItems((prev) => prev.map((it) => (it.id === id ? { ...it, title: newTitle } : it)));
+  }
+
+  async function updateItemCover(id, imageFile) {
+    if (!imageFile || !imageFile.type.startsWith('image/')) return;
+    try {
+      const processed = await processCoverImage(imageFile);
+      setItems((prev) =>
+        prev.map((it) =>
+          it.id === id ? { ...it, thumbnailData: processed, hasCustomCover: true } : it
+        )
+      );
+    } catch (err) {
+      setError(err.message || 'Gagal memproses gambar cover.');
+    }
   }
 
   function removeItem(id) {
@@ -258,7 +274,17 @@ export default function VideoUploadModal({
                       key={item.id}
                       className="flex items-center gap-2.5 p-2 rounded-xl bg-slate-50 border border-slate-200/90"
                     >
-                      <div className="w-10 h-13 rounded-lg bg-slate-900 overflow-hidden shrink-0 flex items-center justify-center text-[10px] font-bold text-slate-400">
+                      <label
+                        title="Klik untuk upload cover custom (JPG/PNG)"
+                        className="relative w-11 h-14 rounded-lg bg-slate-900 overflow-hidden shrink-0 flex items-center justify-center text-[10px] font-bold text-slate-400 cursor-pointer group border border-slate-200"
+                      >
+                        <input
+                          type="file"
+                          accept="image/*"
+                          disabled={uploading}
+                          onChange={(e) => updateItemCover(item.id, e.target.files?.[0])}
+                          className="hidden"
+                        />
                         {item.thumbnailData ? (
                           <img
                             src={item.thumbnailData}
@@ -268,7 +294,10 @@ export default function VideoUploadModal({
                         ) : (
                           `#${idx + 1}`
                         )}
-                      </div>
+                        <span className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition">
+                          <ImageIcon className="w-4 h-4" />
+                        </span>
+                      </label>
 
                       <div className="min-w-0 flex-1">
                         <input
@@ -279,9 +308,22 @@ export default function VideoUploadModal({
                           placeholder="Judul video..."
                           className="w-full px-2.5 py-1 text-xs font-semibold text-slate-800 bg-white rounded-lg border border-slate-200 focus:border-[#ee4d2d] outline-none"
                         />
-                        <p className="text-[11px] text-slate-400 mt-0.5 truncate">
-                          {item.file.name} • {formatBytes(item.file.size)}
-                        </p>
+                        <div className="flex items-center justify-between gap-2 mt-1">
+                          <p className="text-[11px] text-slate-400 truncate">
+                            {item.file.name} • {formatBytes(item.file.size)}
+                          </p>
+                          <label className="shrink-0 inline-flex items-center gap-1 text-[11px] font-semibold text-[#ee4d2d] hover:underline cursor-pointer">
+                            <input
+                              type="file"
+                              accept="image/*"
+                              disabled={uploading}
+                              onChange={(e) => updateItemCover(item.id, e.target.files?.[0])}
+                              className="hidden"
+                            />
+                            <ImageIcon className="w-3 h-3" />
+                            {item.hasCustomCover ? 'Ganti Cover' : 'Upload Cover'}
+                          </label>
+                        </div>
                       </div>
 
                       <button

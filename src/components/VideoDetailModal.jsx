@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   ArrowLeft,
   Play,
@@ -17,9 +17,11 @@ import {
   Pencil,
   Save,
   ArrowRightLeft,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { supabase, STORAGE_BUCKET } from '../lib/supabase';
 import { formatBytes, formatFullDateId } from '../lib/format';
+import { processCoverImage, downloadCoverImage } from '../lib/thumbnail';
 
 export default function VideoDetailModal({
   video,
@@ -45,6 +47,8 @@ export default function VideoDetailModal({
   const [editTitle, setEditTitle] = useState('');
   const [editCaption, setEditCaption] = useState('');
   const [editProductLink, setEditProductLink] = useState('');
+  const [editCoverData, setEditCoverData] = useState(null);
+  const editCoverInputRef = useRef(null);
 
   useEffect(() => {
     setSignedUrl('');
@@ -54,10 +58,11 @@ export default function VideoDetailModal({
       setEditTitle(video.title || '');
       setEditCaption(video.caption || '');
       setEditProductLink(video.product_link || '');
+      setEditCoverData(video.thumbnail_data || null);
       setTargetAccountId(video.account_id || '');
       setTargetDate(video.scheduled_date || '');
     }
-  }, [video?.id, video?.account_id, video?.scheduled_date]);
+  }, [video?.id, video?.account_id, video?.scheduled_date, video?.thumbnail_data]);
 
   if (!video) return null;
 
@@ -180,6 +185,16 @@ export default function VideoDetailModal({
     }
   }
 
+  async function handleEditCoverFile(selectedImage) {
+    if (!selectedImage || !selectedImage.type.startsWith('image/')) return;
+    try {
+      const processed = await processCoverImage(selectedImage);
+      setEditCoverData(processed);
+    } catch (err) {
+      alert(err.message || 'Gagal memproses gambar cover.');
+    }
+  }
+
   async function handleSaveMeta(e) {
     e.preventDefault();
     if (!editTitle.trim()) return;
@@ -189,6 +204,7 @@ export default function VideoDetailModal({
         title: editTitle.trim(),
         caption: editCaption.trim(),
         product_link: editProductLink.trim(),
+        thumbnail_data: editCoverData || null,
       });
       setEditingMeta(false);
     } finally {
@@ -465,6 +481,34 @@ export default function VideoDetailModal({
                   className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 bg-white focus:border-[#ee4d2d] outline-none"
                 />
               </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Gambar Cover
+                </label>
+                <input
+                  ref={editCoverInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => handleEditCoverFile(e.target.files?.[0])}
+                  className="hidden"
+                />
+                <div className="flex items-center gap-3 p-2.5 rounded-xl bg-white border border-slate-200">
+                  <div className="w-10 h-13 rounded-lg bg-slate-900 overflow-hidden shrink-0 flex items-center justify-center text-[10px] text-slate-400">
+                    {editCoverData ? (
+                      <img src={editCoverData} alt="" className="w-full h-full object-cover" />
+                    ) : (
+                      <ImageIcon className="w-4 h-4" />
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => editCoverInputRef.current?.click()}
+                    className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 cursor-pointer"
+                  >
+                    Upload / Ganti Cover
+                  </button>
+                </div>
+              </div>
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
@@ -523,21 +567,38 @@ export default function VideoDetailModal({
                 </p>
               )}
 
-              {canWebShare && (
-                <button
-                  type="button"
-                  disabled={sharing}
-                  onClick={handleShareMobile}
-                  className="w-full py-2.5 px-4 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-60"
-                >
-                  {sharing ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <Share2 className="w-4 h-4" />
-                  )}
-                  Bagikan Video (Share HP)
-                </button>
-              )}
+              <div
+                className={`grid gap-2 ${
+                  video.thumbnail_data && canWebShare ? 'grid-cols-2' : 'grid-cols-1'
+                }`}
+              >
+                {video.thumbnail_data && (
+                  <button
+                    type="button"
+                    onClick={() => downloadCoverImage(video.thumbnail_data, video.title)}
+                    className="w-full py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                  >
+                    <ImageIcon className="w-4 h-4" />
+                    Download Cover
+                  </button>
+                )}
+
+                {canWebShare && (
+                  <button
+                    type="button"
+                    disabled={sharing}
+                    onClick={handleShareMobile}
+                    className="w-full py-2.5 px-3 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-60"
+                  >
+                    {sharing ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Share2 className="w-4 h-4" />
+                    )}
+                    Bagikan Video
+                  </button>
+                )}
+              </div>
             </div>
           )}
 

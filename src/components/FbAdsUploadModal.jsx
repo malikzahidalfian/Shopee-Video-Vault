@@ -1,8 +1,8 @@
 import { useState, useEffect, useRef } from 'react';
-import { X, Upload, Megaphone, Loader2, AlertCircle, Link2 } from 'lucide-react';
+import { X, Upload, Megaphone, Loader2, AlertCircle, Link2, Image as ImageIcon } from 'lucide-react';
 import { formatBytes } from '../lib/format';
 import { MAX_FILE_SIZE_BYTES } from '../lib/supabase';
-import { generateVideoThumbnail } from '../lib/thumbnail';
+import { generateVideoThumbnail, processCoverImage } from '../lib/thumbnail';
 
 function fileNameToTitle(fileName) {
   return fileName.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
@@ -14,9 +14,12 @@ export default function FbAdsUploadModal({ open, onClose, onUpload }) {
   const [notes, setNotes] = useState('');
   const [file, setFile] = useState(null);
   const [thumbnailData, setThumbnailData] = useState(null);
+  const [customCoverData, setCustomCoverData] = useState(null);
+  const [customCoverName, setCustomCoverName] = useState('');
   const [error, setError] = useState('');
   const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef(null);
+  const coverInputRef = useRef(null);
 
   useEffect(() => {
     if (open) {
@@ -25,6 +28,8 @@ export default function FbAdsUploadModal({ open, onClose, onUpload }) {
       setNotes('');
       setFile(null);
       setThumbnailData(null);
+      setCustomCoverData(null);
+      setCustomCoverName('');
       setError('');
     }
   }, [open]);
@@ -56,6 +61,22 @@ export default function FbAdsUploadModal({ open, onClose, onUpload }) {
     }
   }
 
+  async function handleCoverChange(selectedImage) {
+    setError('');
+    if (!selectedImage) return;
+    if (!selectedImage.type.startsWith('image/')) {
+      setError('File cover harus berupa gambar (JPG, PNG, WebP).');
+      return;
+    }
+    try {
+      const processed = await processCoverImage(selectedImage);
+      setCustomCoverData(processed);
+      setCustomCoverName(selectedImage.name);
+    } catch (err) {
+      setError(err.message || 'Gagal memproses gambar cover.');
+    }
+  }
+
   async function handleSubmit(e) {
     e.preventDefault();
     setError('');
@@ -75,13 +96,14 @@ export default function FbAdsUploadModal({ open, onClose, onUpload }) {
 
     setUploading(true);
     try {
-      const thumb = thumbnailData || (await generateVideoThumbnail(file));
+      const finalCover =
+        customCoverData || thumbnailData || (await generateVideoThumbnail(file));
       await onUpload({
         title: title.trim(),
         shopeeLink: shopeeLink.trim(),
         notes: notes.trim(),
         file,
-        thumbnailData: thumb,
+        thumbnailData: finalCover,
       });
       onClose();
     } catch (err) {
@@ -153,8 +175,12 @@ export default function FbAdsUploadModal({ open, onClose, onUpload }) {
             ) : (
               <div className="flex items-center gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50">
                 <div className="w-12 h-16 rounded-lg bg-slate-900 overflow-hidden shrink-0 flex items-center justify-center text-[10px] text-slate-400">
-                  {thumbnailData ? (
-                    <img src={thumbnailData} alt="" className="w-full h-full object-cover" />
+                  {customCoverData || thumbnailData ? (
+                    <img
+                      src={customCoverData || thumbnailData}
+                      alt=""
+                      className="w-full h-full object-cover"
+                    />
                   ) : (
                     'Cover'
                   )}
@@ -171,6 +197,66 @@ export default function FbAdsUploadModal({ open, onClose, onUpload }) {
                 >
                   Ganti
                 </button>
+              </div>
+            )}
+          </div>
+
+          {/* Upload Gambar Cover (Opsional) */}
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              Gambar Cover Custom (Opsional)
+            </label>
+            <input
+              ref={coverInputRef}
+              type="file"
+              accept="image/*"
+              onChange={(e) => handleCoverChange(e.target.files?.[0])}
+              className="hidden"
+            />
+            {!customCoverData ? (
+              <button
+                type="button"
+                disabled={uploading}
+                onClick={() => coverInputRef.current?.click()}
+                className="w-full py-2.5 px-3.5 rounded-xl border border-dashed border-slate-300 hover:border-blue-500 hover:bg-blue-50/40 text-xs font-semibold text-slate-600 hover:text-blue-600 flex items-center justify-center gap-2 transition cursor-pointer"
+              >
+                <ImageIcon className="w-4 h-4" />
+                Upload Gambar Cover (JPG / PNG) — kosongkan jika pakai cover otomatis
+              </button>
+            ) : (
+              <div className="flex items-center gap-3 p-2.5 rounded-xl border border-blue-200 bg-blue-50/40">
+                <img
+                  src={customCoverData}
+                  alt="Cover custom"
+                  className="w-11 h-14 rounded-lg object-cover border border-slate-200 shrink-0"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-bold text-slate-800 truncate">
+                    {customCoverName || 'Cover custom terpilih'}
+                  </p>
+                  <p className="text-[11px] text-blue-600">Cover HD siap disimpan & di-download</p>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    disabled={uploading}
+                    onClick={() => coverInputRef.current?.click()}
+                    className="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                  >
+                    Ganti
+                  </button>
+                  <button
+                    type="button"
+                    disabled={uploading}
+                    onClick={() => {
+                      setCustomCoverData(null);
+                      setCustomCoverName('');
+                    }}
+                    className="px-2 py-1 rounded-lg text-[11px] font-semibold text-red-600 hover:bg-red-50 cursor-pointer"
+                  >
+                    Hapus
+                  </button>
+                </div>
               </div>
             )}
           </div>
